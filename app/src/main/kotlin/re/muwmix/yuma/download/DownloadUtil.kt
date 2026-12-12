@@ -754,7 +754,7 @@ class DownloadUtil
         ): StreamUrl? {
             val song =
                 database.song(mediaId).firstOrNull()
-                    ?: if (youtubeId != mediaId) database.song(youtubeId).firstOrNull() else null
+                    ?: (if (youtubeId != mediaId) database.song(youtubeId).firstOrNull() else null)
                     ?: return null
             val quality =
                 context.dataStore

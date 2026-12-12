@@ -159,8 +159,8 @@ class WebViewMonochromeSessionProvider(
     private suspend fun exchangeTokenForSession(token: String): Pair<String, Long>? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val escaped = token.replace("\\", "\\\\").replace(""", "\\"")
-                val payload = "{"token":"$escaped"}"
+                val escaped = token.replace("\\", "\\\\").replace("\"", "\\\"")
+                val payload = "{\"token\":\"$escaped\"}"
                 val request = Request.Builder()
                     .url(SESSION_ENDPOINT)
                     .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
