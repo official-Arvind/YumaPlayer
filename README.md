@@ -40,6 +40,22 @@
 
 ---
 
+---
+
+## 👨‍💻 Fork Developer & Maintainer
+
+- **Developer:** [Arvind (`@official-Arvind`)](https://github.com/official-Arvind)
+- **Repository:** [official-Arvind/YumaPlayer](https://github.com/official-Arvind/YumaPlayer)
+- **Upstream Base:** [MuwMx/YumaPlayer](https://github.com/MuwMx/YumaPlayer) *(GPLv3)*
+
+### 🛠️ What's Changed in This Fork
+- **DownloadUtil & Session Provider Bug Fixes:** Fixed Kotlin string-escaping bugs and Elvis-operator precedence issues in `DownloadUtil` for cleaner Media3/ExoPlayer task handling.
+- **SAF Export Folder Integration:** Improved Storage Access Framework (SAF) local folder export workflow (`Download/Music_LL`) for organized offline library storage.
+- **32-Bit Float Audio Lab & Playback Tuning:** Verified 32-bit float PCM Audio Lab 10-band EQ pipeline and song-rate pass-through configuration for high-resolution playback.
+- **Automated ARM64 CI Builds:** Added GitHub Actions workflow support for reproducible ARM64 APK builds on this fork.
+
+---
+
 ## 🌟 About the Project
 
 **YumaPlayer** is an independent, open-source Android music player that unites the libraries and recommendation features of two leading streaming services alongside standalone local playback in Hi-Res quality.
