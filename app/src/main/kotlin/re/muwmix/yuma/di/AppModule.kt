@@ -338,13 +338,27 @@ object AppModule {
 
     @Singleton
     @Provides
+    fun provideMonochromeSessionProvider(
+        @ApplicationContext context: Context,
+        kvStore: re.muwmix.yuma.flaccore.FlacKvStore,
+    ): re.muwmix.yuma.flaccore.monochrome.MonochromeSessionProvider {
+        return re.muwmix.yuma.lossless.WebViewMonochromeSessionProvider(
+            context = context,
+            kvStore = kvStore,
+        )
+    }
+
+    @Singleton
+    @Provides
     fun provideMonochromeSource(
         servers: re.muwmix.yuma.flaccore.monochrome.MonochromeServers,
         httpClient: re.muwmix.yuma.flaccore.monochrome.MonoHttpClient,
+        sessionProvider: re.muwmix.yuma.flaccore.monochrome.MonochromeSessionProvider,
     ): re.muwmix.yuma.flaccore.monochrome.MonochromeSource {
         return re.muwmix.yuma.flaccore.monochrome.MonochromeSource(
             servers = servers,
             httpClient = httpClient,
+            sessionProvider = sessionProvider,
         )
     }
 
@@ -388,7 +402,7 @@ object AppModule {
             providerOrder = { monochromeConfig.providerOrder() },
             dynamicResolvers = { addonManager.getResolvers() },
             onDiagnostics = { message -> timber.log.Timber.tag("FlacPipeline").i(message) },
-        )
+        ).apply { timeoutMs = 28_000L }
     }
 
     @Singleton

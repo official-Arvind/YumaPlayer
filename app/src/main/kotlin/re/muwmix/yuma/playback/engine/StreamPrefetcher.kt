@@ -173,7 +173,7 @@ internal class StreamPrefetcher(
                 } else {
                     var resolvedFlac = false
                     if (!bypassFlac && effectiveSource == PlaybackSource.FLAC) {
-                        val flacQuality = delegate.dataStore.get(FlacStreamingQualityKey, FlacQuality.CD.name).toEnum(FlacQuality.CD)
+                        val flacQuality = delegate.dataStore.get(FlacStreamingQualityKey, FlacQuality.MAX.name).toEnum(FlacQuality.MAX)
                         val song = delegate.database.song(mediaId).firstOrNull() ?: metadata?.let { delegate.createTransientSong(it) }
                         if (song != null) {
                             val cachedFlac = if (delegate.enableMemoryCache) cacheSpec.losslessUrlCache.get(cacheKey) else null

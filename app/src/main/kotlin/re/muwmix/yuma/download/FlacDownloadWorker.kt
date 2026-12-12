@@ -1,5 +1,5 @@
 /*
- * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ * YumaPlayer (2026) | Original work by MuwMix / Modified by official-Arvind / GPL-3.0 License
  */
 
 package re.muwmix.yuma.download
@@ -8,6 +8,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -21,27 +22,28 @@ import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.DownloadLocationUriKey
-import re.muwmix.yuma.constants.FlacQuality
 import re.muwmix.yuma.constants.FlacDownloadQualityKey
+import re.muwmix.yuma.constants.FlacQuality
 import re.muwmix.yuma.db.entities.ArtistEntity
 import re.muwmix.yuma.db.entities.Song
 import re.muwmix.yuma.db.entities.SongEntity
 import re.muwmix.yuma.extensions.toEnum
 import re.muwmix.yuma.utils.dataStore
 import re.muwmix.yuma.utils.getAsync
+import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
 import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 
 class FlacDownloadWorker(
     private val context: Context,
-    params: WorkerParameters
+    params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     private val safDirectoryManager = SafDirectoryManager(context)
@@ -49,11 +51,11 @@ class FlacDownloadWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val songId = inputData.getString("songId") ?: return@withContext Result.failure()
         val title = inputData.getString("title") ?: return@withContext Result.failure()
-        val artist = inputData.getString("artist") ?: return@withContext Result.failure()
-        val album = inputData.getString("album") ?: return@withContext Result.failure()
+        val artist = inputData.getString("artist").orEmpty().ifBlank { "Unknown Artist" }
+        val album = inputData.getString("album").orEmpty().ifBlank { "Singles" }
 
         createNotificationChannel()
-        setForeground(createForegroundInfo(title))
+        runCatching { setForeground(createForegroundInfo(title)) }
 
         val treeUriString = context.dataStore.getAsync(DownloadLocationUriKey, "")
 
@@ -68,10 +70,11 @@ class FlacDownloadWorker(
                 )
 
         val quality =
-            context.dataStore.getAsync(FlacDownloadQualityKey, FlacQuality.HI_RES.name).toEnum(FlacQuality.HI_RES)
+            context.dataStore.getAsync(FlacDownloadQualityKey, FlacQuality.MAX.name).toEnum(FlacQuality.MAX)
 
         val streamUrl = entryPoint.losslessStreamResolver().resolve(song, quality)
         if (streamUrl == null) {
+            Timber.tag("FlacDownloadWorker").w("Lossless resolver returned null for $title ($songId)")
             showDownloadError(title)
             return@withContext Result.failure()
         }
@@ -80,6 +83,7 @@ class FlacDownloadWorker(
         var outputStream: OutputStream? = null
         var deleteFile: () -> Unit = {}
         var savedPath = ""
+        var savedLocalFile: File? = null
 
         if (treeUriString.isNotEmpty()) {
             val treeUri = Uri.parse(treeUriString)
@@ -87,10 +91,11 @@ class FlacDownloadWorker(
                 ?: return@withContext Result.failure()
 
             val existingFile = albumDir.findFile(fileName)
-            if (existingFile != null && existingFile.exists()) {
+            if (existingFile != null && existingFile.exists() && existingFile.length() > 0L) {
                 entryPoint.database().update(song.song.copy(dateDownload = LocalDateTime.now()))
                 return@withContext Result.success()
             }
+            existingFile?.delete()
 
             val file = albumDir.createFile("audio/flac", fileName) ?: return@withContext Result.failure()
             deleteFile = { file.delete() }
@@ -105,7 +110,7 @@ class FlacDownloadWorker(
                 albumDir.mkdirs()
             }
             val file = File(albumDir, fileName)
-            if (file.exists()) {
+            if (file.exists() && file.length() > 0L) {
                 entryPoint.database().update(song.song.copy(dateDownload = LocalDateTime.now()))
                 return@withContext Result.success()
             }
@@ -113,31 +118,39 @@ class FlacDownloadWorker(
             deleteFile = { file.delete() }
             outputStream = FileOutputStream(file)
             savedPath = file.absolutePath
+            savedLocalFile = file
         }
 
         if (outputStream == null) {
             return@withContext Result.failure()
         }
 
-        var connection: HttpURLConnection? = null
-        var inputStream: InputStream? = null
         try {
-            val url = URL(streamUrl.url)
-            connection = url.openConnection() as HttpURLConnection
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-            connection.setRequestProperty("Referer", "https://music.youtube.com/")
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 30_000
-            connection.connect()
+            val request = Request.Builder()
+                .url(streamUrl.url)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
+                .build()
 
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                deleteFile()
-                return@withContext Result.failure()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Timber.tag("FlacDownloadWorker").w("HTTP ${response.code} downloading FLAC for $title")
+                    deleteFile()
+                    showDownloadError(title)
+                    return@withContext Result.failure()
+                }
+                val bodyStream = response.body?.byteStream()
+                if (bodyStream == null) {
+                    deleteFile()
+                    showDownloadError(title)
+                    return@withContext Result.failure()
+                }
+                outputStream.use { out ->
+                    bodyStream.copyTo(out, bufferSize = 64 * 1024)
+                }
             }
 
-            inputStream = connection.inputStream
-            outputStream.use { out ->
-                inputStream.copyTo(out)
+            savedLocalFile?.let { f ->
+                MediaScannerConnection.scanFile(context, arrayOf(f.absolutePath), arrayOf("audio/flac"), null)
             }
             entryPoint.database().update(song.song.copy(dateDownload = LocalDateTime.now()))
             withContext(Dispatchers.Main) {
@@ -145,12 +158,11 @@ class FlacDownloadWorker(
             }
             Result.success()
         } catch (e: Exception) {
+            Timber.tag("FlacDownloadWorker").e(e, "FLAC download failed for $title")
             deleteFile()
             showDownloadError(title)
-            return@withContext Result.failure()
+            Result.failure()
         } finally {
-            inputStream?.close()
-            connection?.disconnect()
             safDirectoryManager.clearCache()
         }
     }
@@ -175,7 +187,10 @@ class FlacDownloadWorker(
                 .setContentText(title)
                 .setSmallIcon(R.drawable.error)
                 .build()
-        NotificationManagerCompat.from(context).notify(title.hashCode(), notification)
+        try {
+            NotificationManagerCompat.from(context).notify(title.hashCode(), notification)
+        } catch (_: SecurityException) {
+        }
     }
 
     private fun createForegroundInfo(title: String): ForegroundInfo {
@@ -186,20 +201,24 @@ class FlacDownloadWorker(
             .setOngoing(true)
             .build()
 
-        return if (Build.VERSION.SDK_INT >= 34) {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(
                 title.hashCode(),
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(
-                title.hashCode(),
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } else {
             ForegroundInfo(title.hashCode(), notification)
         }
+    }
+
+    private companion object {
+        val httpClient: OkHttpClient = OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
     }
 }

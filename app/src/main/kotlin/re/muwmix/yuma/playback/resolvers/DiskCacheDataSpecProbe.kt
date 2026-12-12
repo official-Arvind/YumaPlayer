@@ -147,6 +147,17 @@ internal fun MusicService.probeDiskCacheShortCircuit(
         )?.let { return it }
     }
 
+    if (currentSource == PlaybackSource.FLAC &&
+        validateLegacyCacheKeyAcrossCaches(downloadCache, playerCache, mediaId, PlaybackSource.FLAC)
+    ) {
+        resolveFromDiskCache(
+            dataSpec = dataSpec,
+            mediaId = mediaId,
+            targetKey = mediaId,
+            storedFormat = storedFormat,
+        )?.let { return it }
+    }
+
     val isOffline = connectivityManager.activeNetwork == null
     if (!isOffline) {
         return null
