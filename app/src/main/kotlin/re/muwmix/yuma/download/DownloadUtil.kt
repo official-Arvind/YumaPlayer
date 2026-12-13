@@ -305,9 +305,7 @@ class DownloadUtil
                             upstream = OkHttpDataSource.Factory(mediaOkHttpClient),
                             chunkBytes = STREAM_CHUNK_BYTES,
                         ),
-                    ).setCacheWriteDataSinkFactory(
-                        CacheDataSink.Factory().setCache(playerCache).setBufferSize(DOWNLOAD_WRITE_BUFFER_SIZE),
-                    ),
+                    ).setCacheWriteDataSinkFactory(null),
             ) { dataSpec ->
                 val future = CompletableFuture<DataSpec>()
                 val resolveJob =
@@ -374,6 +372,18 @@ class DownloadUtil
                                 completedDownloadIds.update { it + downloadId }
                                 clearFailureReason(downloadId)
                                 lastResolveFailures.remove(downloadId)
+                                // Evict any duplicate streaming cache entries once song is downloaded
+                                downloadScope.launch(Dispatchers.IO) {
+                                    listOf(
+                                        downloadId,
+                                        "yt:$downloadId",
+                                        "yt_v2:$downloadId",
+                                        "flac:$downloadId",
+                                        "flac_v2:$downloadId",
+                                    ).forEach { key ->
+                                        runCatching { playerCache.removeResource(key) }
+                                    }
+                                }
                                 exportCompletedFlacToStorage(downloadId)
                                 synchronized(batchLock) {
                                     batchFailedIds.remove(downloadId)
