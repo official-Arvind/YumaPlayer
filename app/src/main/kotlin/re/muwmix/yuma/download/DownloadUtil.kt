@@ -384,7 +384,7 @@ class DownloadUtil
                                         runCatching { playerCache.removeResource(key) }
                                     }
                                 }
-                                exportCompletedFlacToStorage(downloadId)
+                                // Skip automatic external copy so downloaded FLACs aren't duplicated on disk
                                 synchronized(batchLock) {
                                     batchFailedIds.remove(downloadId)
                                     batchMatchFailedIds.remove(downloadId)
