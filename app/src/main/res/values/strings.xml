@@ -2187,6 +2187,9 @@
     <string name="provider_status_monochrome_default">FLAC · No account</string>
     <string name="provider_status_monochrome_relays">Custom relay · %1$d</string>
     <string name="provider_status_monochrome_disabled">Disabled</string>
+    <string name="provider_status_monochrome_working">Working · Session active</string>
+    <string name="provider_status_monochrome_working_relays">Working · %1$d custom relays</string>
+    <string name="provider_status_monochrome_not_working">Not working · No active session</string>
     <string name="provider_status_qobuz_disabled">Disabled</string>
     <string name="provider_status_qobuz_ready">Hi-Res FLAC · Tokens</string>
     <string name="provider_status_qobuz_unconfigured">Not configured</string>

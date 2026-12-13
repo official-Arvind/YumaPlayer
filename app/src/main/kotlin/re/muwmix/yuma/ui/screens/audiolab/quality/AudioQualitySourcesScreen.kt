@@ -45,6 +45,8 @@ import re.muwmix.yuma.constants.FlacStreamingQualityKey
 import re.muwmix.yuma.constants.LosslessProviderOrderKey
 import re.muwmix.yuma.constants.MemoryCacheToggleKey
 import re.muwmix.yuma.constants.MonochromeServersKey
+import re.muwmix.yuma.constants.MonochromeSessionExpiresKey
+import re.muwmix.yuma.constants.MonochromeSessionKey
 import re.muwmix.yuma.constants.PlaybackSource
 import re.muwmix.yuma.constants.PlaybackSourceKey
 import re.muwmix.yuma.constants.QobuzAppIdKey
@@ -72,6 +74,8 @@ fun AudioQualitySourcesScreen(
     val (playbackSource, onPlaybackSourceChange) = rememberEnumPreference(PlaybackSourceKey, PlaybackSource.YT_MUSIC)
     val (enableMonochrome, onEnableMonochromeChange) = rememberPreference(EnableMonochromeKey, true)
     val (monochromeServers, onMonochromeServersChange) = rememberPreference(MonochromeServersKey, "")
+    val (monochromeSession) = rememberPreference(MonochromeSessionKey, "")
+    val (monochromeSessionExpires) = rememberPreference(MonochromeSessionExpiresKey, "")
     val (enableQobuz, onEnableQobuzChange) = rememberPreference(EnableQobuzKey, true)
     val (providerOrderRaw, onProviderOrderRawChange) = rememberPreference(LosslessProviderOrderKey, "monochrome,qbdlx")
     val (audioQuality, onAudioQualityChange) = rememberEnumPreference(AudioQualityKey, AudioQuality.AUTO)
@@ -107,15 +111,19 @@ fun AudioQualitySourcesScreen(
     val qobuzReady = qobuzAppId.isNotBlank() && qobuzAppSecret.isNotBlank() && qobuzUserAuthToken.isNotBlank()
     val flacFolderPath = remember(downloadLocationUri, context) { resolveFolderPath(context, downloadLocationUri) }
 
+    val monochromeExpirySec = monochromeSessionExpires.toLongOrNull() ?: 0L
+    val monochromeSessionActive = monochromeSession.isNotBlank() &&
+        (monochromeExpirySec == 0L || monochromeExpirySec > (System.currentTimeMillis() / 1000L))
     val monochromeUi = ProviderItemUi(
         id = "monochrome",
         name = stringResource(R.string.provider_monochrome),
         status = when {
             !enableMonochrome -> stringResource(R.string.provider_status_monochrome_disabled)
-            customRelayCount > 0 -> stringResource(R.string.provider_status_monochrome_relays, customRelayCount)
-            else -> stringResource(R.string.provider_status_monochrome_default)
+            !monochromeSessionActive -> stringResource(R.string.provider_status_monochrome_not_working)
+            customRelayCount > 0 -> stringResource(R.string.provider_status_monochrome_working_relays, customRelayCount)
+            else -> stringResource(R.string.provider_status_monochrome_working)
         },
-        active = losslessEnabled && enableMonochrome,
+        active = losslessEnabled && enableMonochrome && monochromeSessionActive,
     )
     val qobuzUi = ProviderItemUi(
         id = "qbdlx",
