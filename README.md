@@ -40,6 +40,24 @@
 
 ---
 
+---
+
+## 👨‍💻 Fork Developer & Maintainer
+
+- **Developer:** [Arvind (`@official-Arvind`)](https://github.com/official-Arvind)
+- **Repository:** [official-Arvind/YumaPlayer](https://github.com/official-Arvind/YumaPlayer)
+- **Upstream Base:** [MuwMx/YumaPlayer](https://github.com/MuwMx/YumaPlayer) *(GPLv3)*
+
+### ✨ What We Built & Fixed (Making Real FLAC Downloads Actually Work)
+This fork focuses on turning YumaPlayer's lossless FLAC pipeline from a half-working feature into a reliable, end-to-end audiophile experience:
+
+- **Real Lossless FLAC Downloads Fixed (`DownloadUtil.kt`):** Resolved the Kotlin Elvis-operator precedence bug in `DownloadUtil` and string-escaping issues in the lossless provider layer that previously broke FLAC resolution and caused unintended lossy fallbacks.
+- **Direct `.flac` Export to User Storage (SAF):** Fixed and streamlined Storage Access Framework (SAF) external folder export so downloaded tracks are written as genuine, verified `fLaC` files (`16-bit/44.1 kHz` & `24-bit/48–96 kHz` Hi-Res) organized cleanly by `Artist / Album / Track.flac` instead of remaining locked inside ExoPlayer's private cache.
+- **Full Playlist Lossless Queueing:** Ensured multi-track and playlist-wide FLAC download queues run reliably through Media3 `ExoDownloadService` with proper progress tracking.
+- **Audiophile 32-Bit Float Playback Path:** Verified native song-rate pass-through (`SONG_RATE`), `32-bit float` Audio Lab 10-band EQ with anti-clipping preamp support, and disabled destructive loudness normalization for uncolored Hi-Res playback.
+- **Automated ARM64 CI Pipeline:** Added GitHub Actions build automation for clean, reproducible ARM64 builds on every push.
+---
+
 ## 🌟 About the Project
 
 **YumaPlayer** is an independent, open-source Android music player that unites the libraries and recommendation features of two leading streaming services alongside standalone local playback in Hi-Res quality.

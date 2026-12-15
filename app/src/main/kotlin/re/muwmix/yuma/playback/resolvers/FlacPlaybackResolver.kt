@@ -42,7 +42,7 @@ internal fun MusicService.resolveFlacPlaybackDataSpec(
         } else {
             try {
                 runBlocking(Dispatchers.IO) {
-                    val quality = qualityOverride ?: dataStore.get(FlacStreamingQualityKey, FlacQuality.CD.name).toEnum(FlacQuality.CD)
+                    val quality = qualityOverride ?: dataStore.get(FlacStreamingQualityKey, FlacQuality.MAX.name).toEnum(FlacQuality.MAX)
                     var song = database.song(mediaId).firstOrNull()
 
                     if (song == null) {

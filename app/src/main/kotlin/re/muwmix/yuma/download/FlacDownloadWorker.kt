@@ -73,7 +73,7 @@ class FlacDownloadWorker(
                 )
 
         val quality =
-            context.dataStore.getAsync(FlacDownloadQualityKey, FlacQuality.HI_RES.name).toEnum(FlacQuality.HI_RES)
+            context.dataStore.getAsync(FlacDownloadQualityKey, FlacQuality.MAX.name).toEnum(FlacQuality.MAX)
 
         val streamUrl = entryPoint.losslessStreamResolver().resolve(song, quality)
         if (streamUrl == null) {
