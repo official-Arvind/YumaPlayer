@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import re.muwmix.yuma.ui.theme.yumaTvFocusHighlight
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,12 +81,14 @@ internal fun MiniPlayerContentInternal(
     val coverMorphState = LocalCoverMorphState.current
     val isAudible = state.isPlaying && state.isReady
 
+    val miniInteractionSource = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(MiniPlayerHeight)
+            .yumaTvFocusHighlight(interactionSource = miniInteractionSource, cornerRadius = 16.dp)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = miniInteractionSource,
                 indication = null,
                 onClick = {
                     haptics.click()

@@ -53,13 +53,14 @@ fun ScaffoldNavigationRail(
     searchBarFocusRequester: FocusRequester,
     contentAreaFocusRequester: FocusRequester,
     onPrimaryNavigationClick: (Screens, Boolean) -> Unit,
+    onSettingsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") glassState: GlassState? = null,
 ) {
-    LaunchedEffect(isTvDevice, useRail, visible, active, currentRoute) {
-        if (isTvDevice && useRail && visible && !active && currentRoute in topLevelScreens) {
-            delay(100)
-            tvRailFocusRequester.requestFocus()
+    LaunchedEffect(isTvDevice, useRail) {
+        if (isTvDevice && useRail && visible && !active) {
+            delay(150)
+            runCatching { tvRailFocusRequester.requestFocus() }
         }
     }
 
@@ -81,6 +82,7 @@ fun ScaffoldNavigationRail(
                     } else {
                         contentAreaFocusRequester
                     },
+                onSettingsClick = onSettingsClick,
                 onItemClick = { screen ->
                     val wasPlayerActive = playerBottomSheetState.isExpanded
                     if (wasPlayerActive) {

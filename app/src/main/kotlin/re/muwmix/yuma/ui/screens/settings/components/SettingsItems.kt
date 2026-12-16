@@ -7,7 +7,6 @@
 package re.muwmix.yuma.ui.screens.settings.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,7 +61,6 @@ fun SettingsRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .focusable()
                 .containerTransformSource(
                     key = item.transformKey,
                     cornerRadius = SettingsDimensions.GroupCardCornerRadius,
@@ -183,7 +181,6 @@ fun SettingsSegmentedItem(
         modifier = modifier
             .fillMaxWidth()
             .scrollCurveItem()
-            .focusable()
             .containerTransformSource(
                 key = item.transformKey,
                 cornerRadius = SettingsDimensions.SegmentedCornerLarge,

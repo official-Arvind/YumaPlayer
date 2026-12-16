@@ -6,7 +6,6 @@
 
 package re.muwmix.yuma.ui.screens.home
 
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -91,7 +90,6 @@ internal fun YouTubeGridItemWrapper(
                         },
                     coverUrl = item.thumbnail,
                 )
-                .focusable()
                 .yumaClickable(
                     pressedScale = 0.96f,
                     onLongClick = {
@@ -182,8 +180,7 @@ internal fun LocalGridItem(
                 modifier =
                     modifier
                         .fillMaxWidth()
-                        .focusable()
-                        .yumaClickable(
+                                .yumaClickable(
                             pressedScale = 0.96f,
                             onLongClick = {
                                 haptics.longPress()
@@ -223,8 +220,7 @@ internal fun LocalGridItem(
                             key = "album-${item.id}",
                             coverUrl = item.album.thumbnailUrl,
                         )
-                        .focusable()
-                        .yumaClickable(
+                                .yumaClickable(
                             pressedScale = 0.96f,
                             onLongClick = {
                                 haptics.longPress()
@@ -252,8 +248,7 @@ internal fun LocalGridItem(
                             key = "artist-${item.id}",
                             coverUrl = item.artist.thumbnailUrl,
                         )
-                        .focusable()
-                        .yumaClickable(
+                                .yumaClickable(
                             pressedScale = 0.96f,
                             onLongClick = {
                                 haptics.longPress()

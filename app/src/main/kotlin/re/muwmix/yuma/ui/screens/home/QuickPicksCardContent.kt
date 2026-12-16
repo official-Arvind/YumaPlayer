@@ -6,10 +6,11 @@
 
 package re.muwmix.yuma.ui.screens.home
 
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -77,7 +78,7 @@ internal fun QuickPicksCardContent(
     val haptics = rememberYumaHaptics()
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val heroHeight = HomeLayoutConfig.quickPicksHeroHeight(maxWidth)
+        val heroHeight = HomeLayoutConfig.quickPicksHeroHeight(maxWidth, isTv = LocalIsTvDevice.current)
         val cardWidth =
             (maxWidth - 48.dp)
                 .coerceAtLeast(232.dp)
@@ -121,8 +122,7 @@ internal fun QuickPicksCardContent(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .focusable()
-                        .yumaClickable(
+                                .yumaClickable(
                             pressedScale = 0.96f,
                             onLongClick = {
                                 haptics.longPress()

@@ -53,6 +53,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.delay
 import re.muwmix.yuma.LocalAnimationsDisabled
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.AppBarHeight
 import re.muwmix.yuma.constants.DisableBlurKey
@@ -87,7 +88,8 @@ fun ScaffoldTopAppBar(
 
     val newsViewModel: NewsViewModel = hiltViewModel()
     val hasUnreadNews by newsViewModel.hasUnreadNews.collectAsStateWithLifecycle()
-    val isLibraryRoute = navBackStackEntry?.destination?.route == Screens.Library.route
+    val isTvDevice = LocalIsTvDevice.current
+    val isLibraryRoute = navBackStackEntry?.destination?.route == Screens.Library.route || isTvDevice
     val currentRoute = navBackStackEntry?.destination?.route
     val isHomeRoute = currentRoute == Screens.Home.route
     val shouldUseFloatingTopBar = remember(currentRoute) {

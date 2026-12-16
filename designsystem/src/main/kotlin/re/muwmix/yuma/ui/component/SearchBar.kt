@@ -64,6 +64,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.input.key.type
+import re.muwmix.yuma.ui.theme.yumaTvFocusHighlight
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -365,9 +368,20 @@ private fun SearchBarInputField(
                         if (active) {
                             stateDescription = suggestionsAvailableDescription
                         }
-                    }.onKeyEvent {
-                        if (it.key == Key.Enter) {
-                            onSearch(coercedQuery.text)
+                    }.yumaTvFocusHighlight(
+                        interactionSource = interactionSource,
+                        enabled = enabled,
+                        cornerRadius = 28.dp,
+                    ).onKeyEvent {
+                        if (
+                            it.type == KeyEventType.KeyUp &&
+                            (it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.DirectionCenter)
+                        ) {
+                            if (!active) {
+                                onActiveChange(true)
+                            } else {
+                                onSearch(coercedQuery.text)
+                            }
                             return@onKeyEvent true
                         }
                         false

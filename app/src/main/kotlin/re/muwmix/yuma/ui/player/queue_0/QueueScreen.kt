@@ -5,6 +5,8 @@
 
 package re.muwmix.yuma.ui.player.queue_0
 
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
+
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -344,7 +346,7 @@ fun QueueScreen(
                             }
                         }
                     },
-                    dragHandle = {
+                    dragHandle = if (LocalIsTvDevice.current) ({}) else {
                         IconButton(
                             onClick = {},
                             modifier =

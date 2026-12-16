@@ -4,6 +4,8 @@
 
 package re.muwmix.yuma.ui.player.player_0.sett
 
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -77,8 +79,9 @@ fun FullPlayerOptionsMenu(
         }
     }
 
-    LaunchedEffect(expanded, tutorialActive, currentScreen) {
-        if (expanded && tutorialActive && currentScreen == PlayerMenuScreen.SETTINGS) {
+    val isTvDevice = LocalIsTvDevice.current
+    LaunchedEffect(expanded, tutorialActive, currentScreen, isTvDevice) {
+        if (!isTvDevice && expanded && tutorialActive && currentScreen == PlayerMenuScreen.SETTINGS) {
             delay(550)
             showVisualsTutorial = true
         } else {

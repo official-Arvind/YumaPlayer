@@ -21,6 +21,7 @@ import re.muwmix.yuma.ui.component.glass.GlassState
 @Composable
 internal fun ScaffoldNavigationRailChrome(
     appState: ScaffoldAppState,
+    onSettingsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     glassState: GlassState? = null,
     disableAnimations: Boolean = LocalAnimationsDisabled.current,
@@ -42,6 +43,7 @@ internal fun ScaffoldNavigationRailChrome(
         searchBarFocusRequester = appState.searchState.searchBarFocusRequester,
         contentAreaFocusRequester = appState.searchState.contentAreaFocusRequester,
         onPrimaryNavigationClick = appState.handlePrimaryNavigationClick,
+        onSettingsClick = onSettingsClick,
         glassState = glassState,
         modifier = modifier,
     )

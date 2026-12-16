@@ -10,7 +10,6 @@ import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,8 +56,7 @@ internal fun LazyListScope.localSearchSectionHeader(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .focusable()
-                    .clickable(onClick = onClick)
+                        .clickable(onClick = onClick)
                     .padding(horizontal = SettingsDimensions.SpaceL, vertical = SettingsDimensions.SpaceM),
         ) {
             Box(
