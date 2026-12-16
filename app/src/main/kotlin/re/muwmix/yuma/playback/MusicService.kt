@@ -358,7 +358,7 @@ class MusicService :
             onOfficialVideoUnavailable = {
                 android.widget.Toast.makeText(
                     applicationContext,
-                    R.string.video_no_official_fallback,
+                    re.muwmix.yuma.R.string.video_no_official_fallback,
                     android.widget.Toast.LENGTH_SHORT,
                 ).show()
             },
