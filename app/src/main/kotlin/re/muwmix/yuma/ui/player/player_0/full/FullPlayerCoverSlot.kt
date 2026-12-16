@@ -36,7 +36,7 @@ import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
 import re.muwmix.yuma.ui.player.player_0.playerArtworkFade
 import re.muwmix.yuma.ui.state.PlayerUiState
 import re.muwmix.yuma.LocalAnimationsDisabled
-import re.muwmix.yuma.LocalPlayerConnection
+import re.muwmix.yuma.ui.main.LocalPlayerConnection
 import re.muwmix.yuma.constants.DisablePlayerCoverAnimationsKey
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
