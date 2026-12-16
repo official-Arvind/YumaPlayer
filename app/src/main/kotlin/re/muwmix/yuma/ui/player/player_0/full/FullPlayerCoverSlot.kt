@@ -36,6 +36,7 @@ import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
 import re.muwmix.yuma.ui.player.player_0.playerArtworkFade
 import re.muwmix.yuma.ui.state.PlayerUiState
 import re.muwmix.yuma.LocalAnimationsDisabled
+import re.muwmix.yuma.LocalPlayerConnection
 import re.muwmix.yuma.constants.DisablePlayerCoverAnimationsKey
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
@@ -90,6 +91,7 @@ internal fun FullPlayerCoverSlot(
         youtubeVideoEnabled &&
             state.trackUrl.isNotBlank() &&
             !state.trackUrl.isLocalMediaId()
+    val mainPlayer = LocalPlayerConnection.current?.player
     val isVideoActive = canPlayYouTubeVideo && state.isVideoMode
     var isFullscreenVideo by remember(state.trackUrl) { mutableStateOf(false) }
 
@@ -214,10 +216,10 @@ internal fun FullPlayerCoverSlot(
                         }
                     }
                     YouTubeVideoPlayer(
+                        player = mainPlayer,
                         videoModeState = state.videoModeState,
                         coverUrl = state.coverUrl,
                         isPlaying = state.isPlaying,
-                        playbackProgress = playbackProgress,
                         resizeMode = videoResizeMode,
                         keepScreenOn = videoKeepScreenOn,
                         isVisible = isVideoCardVisible,
@@ -234,11 +236,11 @@ internal fun FullPlayerCoverSlot(
 
     if (isVideoActive && isFullscreenVideo) {
         FullscreenYouTubeVideoDialog(
+            player = mainPlayer,
             videoModeState = state.videoModeState,
             coverUrl = state.coverUrl,
             title = state.title,
             isPlaying = state.isPlaying,
-            playbackProgress = playbackProgress,
             resizeMode = videoResizeMode,
             keepScreenOn = videoKeepScreenOn,
             onRetry = { onAction(PlayerAction.SetVideoMode(true)) },

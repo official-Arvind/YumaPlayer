@@ -76,6 +76,12 @@ internal class YumaVideoModeController(
     @Volatile
     private var activePositionMap: CounterpartPositionMap? = null
 
+    fun activeVideoStreamFor(sourceMediaId: String): VideoModeState.Active? {
+        if (!_isVideoModeEnabled.value) return null
+        val active = _state.value as? VideoModeState.Active ?: return null
+        return active.takeIf { it.sourceSongId == sourceMediaId }
+    }
+
     fun activeAudioOverrideVideoId(sourceMediaId: String): String? {
         if (!_isVideoModeEnabled.value) return null
         val src = activeSourceSongId ?: return null
@@ -195,7 +201,7 @@ internal class YumaVideoModeController(
                                 targetVideoId = effectiveTargetId,
                                 streamUrl = stream.streamUrl,
                                 qualityLabel = stream.qualityLabel,
-                                isProgressive = false,
+                                isProgressive = stream.isProgressive,
                                 width = stream.width,
                                 height = stream.height,
                                 isCounterpartVideo = effectiveTargetId != sourceSongId,
