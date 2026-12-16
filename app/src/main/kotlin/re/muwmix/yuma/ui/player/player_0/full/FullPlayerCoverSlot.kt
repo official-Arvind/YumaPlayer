@@ -91,7 +91,7 @@ internal fun FullPlayerCoverSlot(
         youtubeVideoEnabled &&
             state.trackUrl.isNotBlank() &&
             !state.trackUrl.isLocalMediaId()
-    val mainPlayer = LocalPlayerConnection.current?.player
+    val mainPlayer = LocalPlayerConnection.current?.localPlayer
     val isVideoActive = canPlayYouTubeVideo && state.isVideoMode
     var isFullscreenVideo by remember(state.trackUrl) { mutableStateOf(false) }
 

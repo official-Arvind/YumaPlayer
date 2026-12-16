@@ -164,6 +164,10 @@ private class VideoModeMediaSourceFactory(
                 .createMediaSource(videoMediaItem)
 
         if (activeVideo.isProgressive) {
+            android.util.Log.i(
+                "VideoMediaSource",
+                "Created progressive video MediaSource for ${mediaItem.mediaId} (${activeVideo.qualityLabel})",
+            )
             Timber.tag("VideoMediaSource").i(
                 "Created progressive video MediaSource for %s (%s)",
                 mediaItem.mediaId,
@@ -173,6 +177,10 @@ private class VideoModeMediaSourceFactory(
         }
 
         val audioSource = audioFactory.createMediaSource(mediaItem)
+        android.util.Log.i(
+            "VideoMediaSource",
+            "Created MergingMediaSource (audio+video) for ${mediaItem.mediaId} -> ${activeVideo.targetVideoId} (${activeVideo.qualityLabel})",
+        )
         Timber.tag("VideoMediaSource").i(
             "Created MergingMediaSource (audio+video) for %s -> %s (%s)",
             mediaItem.mediaId,
