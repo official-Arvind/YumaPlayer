@@ -106,6 +106,7 @@ class PlayerConnection(
         }
     val currentPlaybackSource = service.currentPlaybackSourceFlow
     val videoModeEnabled = service.videoModeEnabledFlow
+    val videoModeState = service.videoModeStateFlow
 
     fun setVideoModeEnabled(enabled: Boolean) {
         service.setVideoModeEnabled(enabled)

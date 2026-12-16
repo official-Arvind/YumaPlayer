@@ -215,6 +215,17 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            connectionHolder.connection
+                .filterNotNull()
+                .flatMapLatest { connection -> connection.videoModeState }
+                .collect { vmState ->
+                    _uiState.update { current ->
+                        if (current.videoModeState == vmState) current else current.copy(videoModeState = vmState)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
             settingsRepository.lyricsRomanizationPrefsFlow.collect { prefs ->
                 _uiState.update { it.copy(lyricsRomanizationPrefs = prefs) }
                 if (_uiState.value.lyricsList.isNotEmpty()) {

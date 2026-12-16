@@ -82,7 +82,6 @@ internal fun FullPlayerCoverSlot(
         disabled = disableCoverAnimations,
     )
     val (youtubeVideoEnabled) = rememberPreference(YouTubeVideoEnabledKey, defaultValue = true)
-    val (videoQuality) = rememberEnumPreference(VideoQualityKey, defaultValue = VideoQuality.AUTO)
     val (videoResizeMode) = rememberEnumPreference(VideoResizeModeKey, defaultValue = VideoResizeMode.FIT)
     val (autoPlayVideoMode) = rememberPreference(AutoPlayVideoModeKey, defaultValue = false)
     val (videoKeepScreenOn) = rememberPreference(VideoKeepScreenOnKey, defaultValue = true)
@@ -215,19 +214,18 @@ internal fun FullPlayerCoverSlot(
                         }
                     }
                     YouTubeVideoPlayer(
-                        videoId = state.trackUrl,
+                        videoModeState = state.videoModeState,
+                        coverUrl = state.coverUrl,
                         isPlaying = state.isPlaying,
                         playbackProgress = playbackProgress,
-                        videoQuality = videoQuality,
                         resizeMode = videoResizeMode,
                         keepScreenOn = videoKeepScreenOn,
                         isVisible = isVideoCardVisible,
+                        onRetry = { onAction(PlayerAction.SetVideoMode(true)) },
                         onSwitchToSong = { onAction(PlayerAction.SetVideoMode(false)) },
                         onAction = onAction,
                         onToggleFullscreen = { isFullscreenVideo = true },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(16.dp)),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
@@ -236,13 +234,14 @@ internal fun FullPlayerCoverSlot(
 
     if (isVideoActive && isFullscreenVideo) {
         FullscreenYouTubeVideoDialog(
-            videoId = state.trackUrl,
+            videoModeState = state.videoModeState,
+            coverUrl = state.coverUrl,
             title = state.title,
             isPlaying = state.isPlaying,
             playbackProgress = playbackProgress,
-            videoQuality = videoQuality,
             resizeMode = videoResizeMode,
             keepScreenOn = videoKeepScreenOn,
+            onRetry = { onAction(PlayerAction.SetVideoMode(true)) },
             onAction = onAction,
             onSwitchToSong = { onAction(PlayerAction.SetVideoMode(false)) },
             onDismiss = { isFullscreenVideo = false },

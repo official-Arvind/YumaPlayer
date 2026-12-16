@@ -310,35 +310,78 @@ class MusicService :
         set(value) { currentPlaybackSourceFlow.value = value }
 
     internal val actualPlaybackSources = MutableStateFlow<Map<String, PlaybackSource>>(emptyMap())
-    internal val videoModeEnabledFlow = MutableStateFlow(false)
+    internal val videoModeController: re.muwmix.yuma.playback.video.YumaVideoModeController by lazy {
+        re.muwmix.yuma.playback.video.YumaVideoModeController(
+            scope = scope,
+            currentQualityProvider = {
+                dataStore.get(
+                    re.muwmix.yuma.constants.VideoQualityKey,
+                    re.muwmix.yuma.constants.VideoQuality.AUTO.name,
+                ).let { raw ->
+                    re.muwmix.yuma.constants.VideoQuality.entries.firstOrNull { it.name == raw }
+                        ?: re.muwmix.yuma.constants.VideoQuality.AUTO
+                }
+            },
+            isMeteredProvider = {
+                connectivityManager.isActiveNetworkMetered
+            },
+            isLowDataProvider = {
+                applicationContext.isLowDataModeActive()
+            },
+            currentPositionMsProvider = {
+                runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+            },
+            onReloadAudioForVideo = { sourceSongId, targetVideoId, mappedPositionMs, enableVideoAudio ->
+                val currentId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
+                if (currentId != sourceSongId) return@YumaVideoModeController
+                val desiredSource = if (enableVideoAudio) PlaybackSource.YT_MUSIC else currentPlaybackSource
+                val actualSource = actualPlaybackSources.value[sourceSongId] ?: currentPlaybackSource
+                val needsReload =
+                    actualSource != desiredSource ||
+                        (targetVideoId != null && targetVideoId != sourceSongId) ||
+                        !enableVideoAudio
+                if (needsReload) {
+                    val index = player.currentMediaItemIndex
+                    if (index != androidx.media3.common.C.INDEX_UNSET && index in 0 until player.mediaItemCount) {
+                        val wasPlaying = player.playWhenReady
+                        runCatching { cancelCrossfade(resetVolume = true, resetPauseAtEnd = false) }
+                        player.stop()
+                        player.seekTo(index, mappedPositionMs.coerceAtLeast(0L))
+                        player.prepare()
+                        player.playWhenReady = wasPlaying
+                        timber.log.Timber.tag("MusicService").i(
+                            "Video mode=%s reloaded audio (source=%s targetVideo=%s) for %s at %dms",
+                            enableVideoAudio,
+                            desiredSource,
+                            targetVideoId ?: sourceSongId,
+                            sourceSongId,
+                            mappedPositionMs,
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    internal val videoModeEnabledFlow: kotlinx.coroutines.flow.StateFlow<Boolean>
+        get() = videoModeController.isVideoModeEnabled
+
+    internal val videoModeStateFlow: kotlinx.coroutines.flow.StateFlow<re.muwmix.yuma.playback.video.VideoModeState>
+        get() = videoModeController.state
 
     fun setVideoModeEnabled(enabled: Boolean) {
-        if (videoModeEnabledFlow.value == enabled) return
-        videoModeEnabledFlow.value = enabled
-        val mediaId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
-        if (mediaId.isNullOrBlank() || mediaId.startsWith("local:")) return
-        val desiredSource = if (enabled) PlaybackSource.YT_MUSIC else currentPlaybackSource
-        val actualSource = actualPlaybackSources.value[mediaId] ?: currentPlaybackSource
-        if (actualSource != desiredSource) {
-            val index = player.currentMediaItemIndex
-            if (index != androidx.media3.common.C.INDEX_UNSET && index in 0 until player.mediaItemCount) {
-                val resumePos = player.currentPosition.coerceAtLeast(0L)
-                val wasPlaying = player.playWhenReady
-                runCatching { cancelCrossfade(resetVolume = true, resetPauseAtEnd = false) }
-                player.stop()
-                player.seekTo(index, resumePos)
-                player.prepare()
-                player.playWhenReady = wasPlaying
-                timber.log.Timber.tag("MusicService").i(
-                    "Video mode=%s switched audio source %s -> %s for %s at %dms",
-                    enabled,
-                    actualSource,
-                    desiredSource,
-                    mediaId,
-                    resumePos,
-                )
-            }
-        }
+        val meta = currentMediaMetadata.value
+        val mediaId = meta?.id ?: runCatching { player.currentMediaItem?.mediaId }.getOrNull()
+        val title = meta?.title.orEmpty()
+        val artists = meta?.artists?.map { it.name }.orEmpty()
+        val durationSec = meta?.duration?.takeIf { it > 0 }
+        videoModeController.setVideoMode(
+            enabled = enabled,
+            sourceSongId = mediaId,
+            title = title,
+            artists = artists,
+            durationSec = durationSec,
+        )
     }
 
     internal fun setActualPlaybackSource(mediaId: String, source: PlaybackSource) {
