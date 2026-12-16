@@ -75,7 +75,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -89,9 +91,10 @@ import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
 import timber.log.Timber
 import kotlin.math.abs
 
-private const val VIDEO_SYNC_DRIFT_MS = 1200L
-private const val VIDEO_SYNC_POLL_MS = 1000L
-private const val VIDEO_SEEK_COOLDOWN_MS = 2500L
+private const val VIDEO_SYNC_DEADBAND_MS = 120L
+private const val VIDEO_HARD_SEEK_DRIFT_MS = 4000L
+private const val VIDEO_SYNC_POLL_MS = 500L
+private const val VIDEO_SEEK_COOLDOWN_MS = 6000L
 private const val DEFAULT_VIDEO_ASPECT_RATIO = 16f / 9f
 
 @OptIn(UnstableApi::class)
@@ -130,10 +133,18 @@ fun YouTubeVideoPlayer(
 
     val videoPlayer =
         remember(context) {
-            ExoPlayer.Builder(context).build().apply {
-                volume = 0f
-                repeatMode = Player.REPEAT_MODE_OFF
-            }
+            val loadControl =
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(15_000, 30_000, 500, 1_000)
+                    .build()
+            ExoPlayer.Builder(context)
+                .setLoadControl(loadControl)
+                .build()
+                .apply {
+                    volume = 0f
+                    repeatMode = Player.REPEAT_MODE_OFF
+                    setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                }
         }
 
     DisposableEffect(videoPlayer, lifecycleOwner) {
@@ -222,21 +233,41 @@ fun YouTubeVideoPlayer(
             return@LaunchedEffect
         }
         var lastSeekAtMs = 0L
+        var lastSpeed = 1.0f
         while (true) {
             val masterPos = playbackProgress.value.coerceAtLeast(0L)
             val videoPos = videoPlayer.currentPosition.coerceAtLeast(0L)
+            val driftMs = masterPos - videoPos
+            val absDrift = abs(driftMs)
             val nowMs = SystemClock.elapsedRealtime()
-            if (
-                isPlaying &&
-                videoPlayer.playbackState == Player.STATE_READY &&
-                abs(videoPos - masterPos) > VIDEO_SYNC_DRIFT_MS &&
-                (nowMs - lastSeekAtMs) >= VIDEO_SEEK_COOLDOWN_MS
-            ) {
-                videoPlayer.seekTo(masterPos)
-                lastSeekAtMs = nowMs
-            }
+
             if (videoPlayer.playWhenReady != isPlaying) {
                 videoPlayer.playWhenReady = isPlaying
+            }
+
+            if (isPlaying && videoPlayer.playbackState == Player.STATE_READY) {
+                if (absDrift > VIDEO_HARD_SEEK_DRIFT_MS && (nowMs - lastSeekAtMs) >= VIDEO_SEEK_COOLDOWN_MS) {
+                    if (lastSpeed != 1.0f) {
+                        videoPlayer.setPlaybackSpeed(1.0f)
+                        lastSpeed = 1.0f
+                    }
+                    videoPlayer.seekTo(masterPos)
+                    lastSeekAtMs = nowMs
+                } else {
+                    val targetSpeed =
+                        if (absDrift <= VIDEO_SYNC_DEADBAND_MS) {
+                            1.0f
+                        } else {
+                            (1.0f + (driftMs / 2500f).coerceIn(-0.12f, 0.12f))
+                        }
+                    if (abs(targetSpeed - lastSpeed) >= 0.01f) {
+                        videoPlayer.setPlaybackSpeed(targetSpeed)
+                        lastSpeed = targetSpeed
+                    }
+                }
+            } else if (!isPlaying && lastSpeed != 1.0f) {
+                videoPlayer.setPlaybackSpeed(1.0f)
+                lastSpeed = 1.0f
             }
             delay(VIDEO_SYNC_POLL_MS)
         }
