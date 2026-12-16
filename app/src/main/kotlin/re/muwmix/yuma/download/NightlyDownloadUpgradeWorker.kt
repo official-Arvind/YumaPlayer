@@ -31,6 +31,7 @@ import re.muwmix.yuma.constants.PlaybackSource
 import re.muwmix.yuma.constants.PlaybackSourceKey
 import re.muwmix.yuma.db.MusicDatabase
 import re.muwmix.yuma.extensions.toEnum
+import re.muwmix.yuma.playback.ExoDownloadService
 import re.muwmix.yuma.playback.resolvers.LosslessStreamResolver
 import re.muwmix.yuma.utils.dataStore
 import re.muwmix.yuma.utils.getAsync
