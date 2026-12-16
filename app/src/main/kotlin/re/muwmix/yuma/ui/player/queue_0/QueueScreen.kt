@@ -346,40 +346,42 @@ fun QueueScreen(
                             }
                         }
                     },
-                    dragHandle = if (LocalIsTvDevice.current) ({}) else {
-                        IconButton(
-                            onClick = {},
-                            modifier =
-                                Modifier
-                                    .draggableHandle(
-                                        onDragStarted = {
-                                            reorderHandleInUse = true
-                                            onReorderStateChange(true)
-                                            if (enableHapticFeedback) {
-                                                ViewCompat.performHapticFeedback(
-                                                    hapticView,
-                                                    HapticFeedbackConstantsCompat.GESTURE_START,
-                                                )
-                                            }
-                                        },
-                                        onDragStopped = {
-                                            reorderHandleInUse = false
-                                            onReorderStateChange(false)
-                                            if (enableHapticFeedback) {
-                                                ViewCompat.performHapticFeedback(
-                                                    hapticView,
-                                                    HapticFeedbackConstantsCompat.GESTURE_END,
-                                                )
-                                            }
-                                        },
-                                    )
-                                    .graphicsLayer { alpha = 0.99f }
-                                    .size(40.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.drag_handle),
-                                contentDescription = null,
-                            )
+                    dragHandle = {
+                        if (!LocalIsTvDevice.current) {
+                            IconButton(
+                                onClick = {},
+                                modifier =
+                                    Modifier
+                                        .draggableHandle(
+                                            onDragStarted = {
+                                                reorderHandleInUse = true
+                                                onReorderStateChange(true)
+                                                if (enableHapticFeedback) {
+                                                    ViewCompat.performHapticFeedback(
+                                                        hapticView,
+                                                        HapticFeedbackConstantsCompat.GESTURE_START,
+                                                    )
+                                                }
+                                            },
+                                            onDragStopped = {
+                                                reorderHandleInUse = false
+                                                onReorderStateChange(false)
+                                                if (enableHapticFeedback) {
+                                                    ViewCompat.performHapticFeedback(
+                                                        hapticView,
+                                                        HapticFeedbackConstantsCompat.GESTURE_END,
+                                                    )
+                                                }
+                                            },
+                                        )
+                                        .graphicsLayer { alpha = 0.99f }
+                                        .size(40.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.drag_handle),
+                                    contentDescription = null,
+                                )
+                            }
                         }
                     },
                     modifier =
