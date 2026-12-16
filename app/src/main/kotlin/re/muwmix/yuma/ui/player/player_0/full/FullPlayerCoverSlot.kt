@@ -148,8 +148,8 @@ internal fun FullPlayerCoverSlot(
                     cardWidthPx = if (size.width > 0) size.width.toFloat() else 0f
                 }
                 .graphicsLayer {
-                    val isCoverVisible = !state.isImmersiveEnabled && !motionState.isOverlayVisible
-                    val effectiveScale = playPauseScaleState.value
+                    val isCoverVisible = (!state.isImmersiveEnabled || isVideoActive) && !motionState.isOverlayVisible
+                    val effectiveScale = if (isVideoActive) 1f else playPauseScaleState.value
                     coverMorphState?.updateFullCardScale(playPauseScaleState.value)
 
                     val kinematics = calculateCoverKinematics(
@@ -165,7 +165,7 @@ internal fun FullPlayerCoverSlot(
                         extraLiftPx = 40.dp.toPx(),
                         gapPx = 16.dp.toPx(),
                     )
-                    val hideForMorph = !state.isImmersiveEnabled && (coverMorphState?.isMorphActive() == true)
+                    val hideForMorph = !state.isImmersiveEnabled && !isVideoActive && (coverMorphState?.isMorphActive() == true)
                     transformOrigin = TransformOrigin(0.5f, 0f)
                     scaleX = kinematics.scale
                     scaleY = kinematics.scale

@@ -67,24 +67,24 @@ fun PlayerToolbar(
             .fillMaxWidth()
             .height(56.dp)
     ) {
-        if (!state.isImmersiveEnabled) {
-            val (youtubeVideoEnabled) = rememberPreference(YouTubeVideoEnabledKey, defaultValue = true)
-            val showSongVideoToggle =
-                youtubeVideoEnabled &&
-                    state.trackUrl.isNotBlank() &&
-                    !state.trackUrl.isLocalMediaId()
+        val (youtubeVideoEnabled) = rememberPreference(YouTubeVideoEnabledKey, defaultValue = true)
+        val showSongVideoToggle =
+            youtubeVideoEnabled &&
+                state.trackUrl.isNotBlank() &&
+                !state.trackUrl.isLocalMediaId()
 
-            if (showSongVideoToggle) {
-                SongVideoModeToggle(
-                    isVideoMode = state.isVideoMode,
-                    enabled = enabled,
-                    onSelectVideo = { wantVideo ->
-                        haptics.click()
-                        onAction(PlayerAction.SetVideoMode(wantVideo))
-                    },
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            } else {
+        if (showSongVideoToggle) {
+            SongVideoModeToggle(
+                isVideoMode = state.isVideoMode,
+                enabled = enabled,
+                onSelectVideo = { wantVideo ->
+                    haptics.click()
+                    onAction(PlayerAction.SetVideoMode(wantVideo))
+                },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else if (!state.isImmersiveEnabled) {
+            run {
                 val subtitle = state.queueTitle?.takeIf { it.isNotBlank() } ?: state.album?.takeIf { it.isNotBlank() }
                 Column(
                     modifier = Modifier
