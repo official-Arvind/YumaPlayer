@@ -8,6 +8,8 @@
 
 package re.muwmix.yuma.playback
 
+import re.muwmix.yuma.utils.isLowDataModeActive
+
 import re.muwmix.yuma.audiodsp.CustomEqualizerAudioProcessor
 import re.muwmix.yuma.audiodsp.EightDAudioProcessor
 import re.muwmix.yuma.audiodsp.LoudnessAudioProcessor

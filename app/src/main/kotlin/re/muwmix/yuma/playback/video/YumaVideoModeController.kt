@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import re.muwmix.yuma.constants.VideoQuality
 import re.muwmix.yuma.innertube.musicvideo.CounterpartPositionMap
+import re.muwmix.yuma.utils.resolver.YouTubeVideoStreamResolver
 import timber.log.Timber
 
 @Immutable
@@ -190,9 +191,9 @@ internal class YumaVideoModeController(
                             VideoModeState.Active(
                                 sourceSongId = sourceSongId,
                                 targetVideoId = effectiveTargetId,
-                                streamUrl = stream.videoUrl,
+                                streamUrl = stream.streamUrl,
                                 qualityLabel = stream.qualityLabel,
-                                isProgressive = stream.isProgressive,
+                                isProgressive = false,
                                 width = stream.width,
                                 height = stream.height,
                                 isCounterpartVideo = effectiveTargetId != sourceSongId,

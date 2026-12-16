@@ -323,7 +323,7 @@ fun YouTubeVideoPlayer(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = stringResource(R.string.video_unavailable_title),
+                    text = stringResource(R.string.video_unavailable),
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
@@ -348,7 +348,7 @@ fun YouTubeVideoPlayer(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = stringResource(R.string.retry),
+                                text = stringResource(R.string.video_retry),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -361,7 +361,7 @@ fun YouTubeVideoPlayer(
                         modifier = Modifier.clickable(onClick = onSwitchToSong),
                     ) {
                         Text(
-                            text = stringResource(R.string.player_mode_song),
+                            text = stringResource(R.string.song_mode),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -470,7 +470,7 @@ fun FullscreenYouTubeVideoDialog(
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.close),
+                        contentDescription = stringResource(R.string.video_exit_fullscreen),
                         tint = Color.White,
                     )
                 }

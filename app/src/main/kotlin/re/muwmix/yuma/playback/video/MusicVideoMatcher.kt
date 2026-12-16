@@ -18,7 +18,7 @@ object MusicVideoMatcher {
     private const val MAX_VIDEO_DURATION_RATIO = 2
     private const val MAX_VIDEO_DURATION_DELTA_SECONDS = 90
 
-    private val NON_WORD_PATTERN = Regex("[^\p{L}\p{M}\p{N}]+")
+    private val NON_WORD_PATTERN = Regex("""[^\p{L}\p{M}\p{N}]+""")
     private val TITLE_SUFFIX_PATTERN = Regex("""^(?:19|20)\d{2}|pt\s*\d+|part\s*\d+|vol\s*\d+$""", RegexOption.IGNORE_CASE)
     private val ARTIST_SEPARATOR_PATTERN = Regex("""^(?:\s*:\s*|\s+[-–—~|/•]\s*|\s*[/|•]\s*)""")
     private val DELIMITER_REGEX = Regex("""\s+[-–—~]\s+|\s*[:|/•]\s*|\s*//\s*""")
@@ -189,8 +189,9 @@ object MusicVideoMatcher {
             sim >= 0.70 -> 1
             else -> 0
         }
-        if (trackDurationSec != null && candidate.duration != null && trackDurationSec > 0 && candidate.duration > 0) {
-            if (abs(trackDurationSec - candidate.duration) <= DURATION_TOLERANCE_SECONDS) score += 2
+        val candDuration = candidate.duration
+        if (trackDurationSec != null && candDuration != null && trackDurationSec > 0 && candDuration > 0) {
+            if (abs(trackDurationSec - candDuration) <= DURATION_TOLERANCE_SECONDS) score += 2
         }
         if (NON_OFFICIAL_VARIANT_PATTERN.containsMatchIn(candidate.title) &&
             !NON_OFFICIAL_VARIANT_PATTERN.containsMatchIn(trackTitle)
