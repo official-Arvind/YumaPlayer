@@ -38,6 +38,7 @@ sealed interface VideoModeState {
         val width: Int,
         val height: Int,
         val isCounterpartVideo: Boolean,
+        val clientUserAgent: String = "",
     ) : VideoModeState
 
     data class Error(
@@ -198,6 +199,7 @@ internal class YumaVideoModeController(
                                 width = stream.width,
                                 height = stream.height,
                                 isCounterpartVideo = effectiveTargetId != sourceSongId,
+                                clientUserAgent = stream.clientUserAgent,
                             )
                         onReloadAudioForVideo(sourceSongId, effectiveTargetId, mappedPos, true)
                     }

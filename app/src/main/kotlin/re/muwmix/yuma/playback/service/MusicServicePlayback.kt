@@ -129,11 +129,13 @@ internal fun MusicService.resolvePlaybackDataSpec(
             memoryUrl.key?.startsWith(STREAM_V2_FLAC_PREFIX) == true || memoryUrl.key?.startsWith(LEGACY_FLAC_CACHE_KEY_PREFIX) == true -> PlaybackSource.FLAC
             else -> PlaybackSource.YT_MUSIC
         }
-        setActualPlaybackSource(mediaId, actual)
-        Timber.tag("PlaybackTiming").i(
-            "[$mediaId] MEMORY URL HIT! Resolved in ${memProbeDuration}ms (Total: ${android.os.SystemClock.elapsedRealtime() - startTime}ms)"
-        )
-        return memoryUrl
+        if (!(videoModeEnabledFlow.value && actual == PlaybackSource.FLAC)) {
+            setActualPlaybackSource(mediaId, actual)
+            Timber.tag("PlaybackTiming").i(
+                "[$mediaId] MEMORY URL HIT! Resolved in ${memProbeDuration}ms (Total: ${android.os.SystemClock.elapsedRealtime() - startTime}ms)"
+            )
+            return memoryUrl
+        }
     } else {
         Timber.tag("PlaybackTiming").d("[$mediaId] MEMORY URL MISS (checked in ${memProbeDuration}ms)")
     }
@@ -144,7 +146,7 @@ internal fun MusicService.resolvePlaybackDataSpec(
         mediaId = mediaId,
         currentSource = currentSource,
         storedFormat = null,
-        allowCacheShortCircuit = allowCacheShortCircuit,
+        allowCacheShortCircuit = allowCacheShortCircuit && !videoModeEnabledFlow.value,
     )
     val cacheProbeDuration = android.os.SystemClock.elapsedRealtime() - cacheProbeStart
 
