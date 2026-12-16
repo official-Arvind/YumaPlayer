@@ -262,7 +262,6 @@ internal class MusicServicePlayerListeners(
         reason: Int,
     ) {
         super.onMediaItemTransition(mediaItem, reason)
-        videoModeController.onTrackChanged(mediaItem?.mediaId)
         playerTransitionHandler.onMediaItemTransition(mediaItem, reason)
     }
 

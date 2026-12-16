@@ -362,7 +362,13 @@ class MusicService :
                     }
                 }
             },
-        )
+        ).also { ctrl ->
+            scope.launch {
+                currentMediaMetadata.collect { meta ->
+                    ctrl.onTrackChanged(meta?.id)
+                }
+            }
+        }
     }
 
     internal val videoModeEnabledFlow: kotlinx.coroutines.flow.StateFlow<Boolean>
