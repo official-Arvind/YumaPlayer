@@ -146,6 +146,7 @@ fun AudioQualitySourcesScreen(
         name = stringResource(R.string.provider_monochrome),
         status = when {
             !enableMonochrome -> stringResource(R.string.provider_status_monochrome_disabled)
+            monochromeSessionActive -> stringResource(R.string.provider_status_monochrome_working)
             customRelayCount > 0 -> stringResource(R.string.provider_status_monochrome_relays, customRelayCount)
             else -> stringResource(R.string.provider_status_monochrome_default)
         },

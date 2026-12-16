@@ -54,7 +54,16 @@ import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.EnableMonochromeKey
 import re.muwmix.yuma.constants.EnableQobuzKey
 import re.muwmix.yuma.constants.HomeBackgroundStyle
+import android.app.Activity
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import re.muwmix.yuma.constants.MonochromeServersKey
+import re.muwmix.yuma.constants.MonochromeSessionExpiresKey
+import re.muwmix.yuma.constants.MonochromeSessionKey
+import re.muwmix.yuma.ui.screens.audiolab.quality.MonochromeSessionBrowserActivity
+import re.muwmix.yuma.ui.screens.audiolab.quality.MonochromeSessionUiState
 import re.muwmix.yuma.constants.PlaybackSource
 import re.muwmix.yuma.constants.QobuzAppIdKey
 import re.muwmix.yuma.constants.QobuzAppSecretKey
@@ -133,6 +142,30 @@ internal fun CustomizationPage(
     val (enableLossless, onEnableLosslessChange) = re.muwmix.yuma.utils.rememberPreference(re.muwmix.yuma.constants.EnableLosslessKey, defaultValue = false)
     val (enableMonochrome, onEnableMonochromeChange) = rememberPreference(EnableMonochromeKey, true)
     val (monochromeServers, onMonochromeServersChange) = rememberPreference(MonochromeServersKey, "")
+    val (monochromeSession, onMonochromeSessionChange) = rememberPreference(MonochromeSessionKey, "")
+    val (monochromeSessionExpires, onMonochromeSessionExpiresChange) = rememberPreference(MonochromeSessionExpiresKey, "")
+    val monochromeExpirySec = monochromeSessionExpires.toLongOrNull() ?: 0L
+    val monochromeSessionActive = monochromeSession.isNotBlank() &&
+        (monochromeExpirySec == 0L || monochromeExpirySec > System.currentTimeMillis() / 1000L)
+    val monochromeBrowserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data
+            val token = data?.getStringExtra(MonochromeSessionBrowserActivity.EXTRA_SESSION_TOKEN).orEmpty()
+            val expires = data?.getLongExtra(MonochromeSessionBrowserActivity.EXTRA_SESSION_EXPIRES, 0L) ?: 0L
+            if (token.isNotBlank()) {
+                onMonochromeSessionChange(token)
+                onMonochromeSessionExpiresChange(if (expires > 0L) expires.toString() else "")
+                val remSec = (expires - (System.currentTimeMillis() / 1000L)).coerceAtLeast(0L)
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.monochrome_session_synced_toast, remSec / 3600L, (remSec % 3600L) / 60L),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
     val (enableQobuz, onEnableQobuzChange) = rememberPreference(EnableQobuzKey, true)
     val (qobuzAppId, onQobuzAppIdChange) = rememberPreference(QobuzAppIdKey, "")
     val (qobuzAppSecret, onQobuzAppSecretChange) = rememberPreference(QobuzAppSecretKey, "")
@@ -291,7 +324,22 @@ internal fun CustomizationPage(
     }
 
     if (activeLosslessSheet == "monochrome") {
-        MonochromeConfigSheet(enableMonochrome, onEnableMonochromeChange, monochromeServers, onMonochromeServersChange) { activeLosslessSheet = null }
+        MonochromeConfigSheet(
+            enabled = enableMonochrome,
+            onEnabledChange = onEnableMonochromeChange,
+            serversRaw = monochromeServers,
+            onServersRawChange = onMonochromeServersChange,
+            sessionState = MonochromeSessionUiState(
+                active = monochromeSessionActive,
+                expirySec = monochromeExpirySec,
+            ),
+            onOpenSessionBrowser = {
+                monochromeBrowserLauncher.launch(
+                    Intent(context, MonochromeSessionBrowserActivity::class.java),
+                )
+            },
+            onDismiss = { activeLosslessSheet = null },
+        )
     }
 
     if (activeLosslessSheet == "qbdlx") {

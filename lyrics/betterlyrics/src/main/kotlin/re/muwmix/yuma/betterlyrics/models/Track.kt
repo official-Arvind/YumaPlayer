@@ -32,7 +32,7 @@ data class Track(
     val title: String,
     val artist: String,
     val album: String? = null,
-    val duration: Double,
+    val duration: Double? = null,
     val lyrics: Lyrics? = null,
 )
 

@@ -105,6 +105,9 @@ class QbdlxApiClient(
      */
     private suspend fun get(url: String, token: String, appIdHeader: String? = null): String {
         val tokenAppId = appIdHeader ?: signingResolver.signingFor(token).appId
+        if (tokenAppId.isBlank()) {
+            throw QbdlxAuthException(400, "Missing Qobuz app_id")
+        }
         val req = Request.Builder().url(
             url.toHttpUrl().newBuilder().setQueryParameter("app_id", tokenAppId).build(),
         )
