@@ -2577,6 +2577,7 @@
     <string name="video_keep_screen_on_desc">Prevent screen timeout while watching YouTube video</string>
     <string name="video_loading">Loading YouTube video…</string>
     <string name="video_unavailable">Video stream unavailable</string>
+    <string name="video_no_official_fallback">No official music video available — playing audio</string>
     <string name="video_retry">Retry</string>
     <string name="video_fullscreen">Fullscreen video</string>
     <string name="video_exit_fullscreen">Exit fullscreen</string>

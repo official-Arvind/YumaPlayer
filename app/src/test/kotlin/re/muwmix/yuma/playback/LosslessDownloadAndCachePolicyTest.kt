@@ -304,6 +304,28 @@ class LosslessDownloadAndCachePolicyTest {
                 fallbackDbFormat = lossyDb,
             ),
         )
+        // In active Video mode, never leak stale FLAC DB format even if YT format isn't cached yet
+        assertNull(
+            resolveMediaInfoFormat(
+                isCurrentTrack = true,
+                selectedSource = PlaybackSource.YT_MUSIC,
+                currentPlayingFormat = flacDb,
+                flacDbFormat = flacDb,
+                fallbackDbFormat = null,
+                isVideoModeActive = true,
+            ),
+        )
+        assertEquals(
+            lossyDb,
+            resolveMediaInfoFormat(
+                isCurrentTrack = true,
+                selectedSource = PlaybackSource.YT_MUSIC,
+                currentPlayingFormat = lossyDb,
+                flacDbFormat = flacDb,
+                fallbackDbFormat = lossyDb,
+                isVideoModeActive = true,
+            ),
+        )
     }
 
     @Test

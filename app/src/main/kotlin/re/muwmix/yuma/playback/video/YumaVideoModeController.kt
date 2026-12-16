@@ -54,6 +54,7 @@ internal class YumaVideoModeController(
     private val isLowDataProvider: () -> Boolean,
     private val currentPositionMsProvider: () -> Long,
     private val onReloadAudioForVideo: (sourceSongId: String, targetVideoId: String?, mappedPositionMs: Long, enableVideoAudio: Boolean) -> Unit,
+    private val onOfficialVideoUnavailable: (sourceSongId: String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow<VideoModeState>(VideoModeState.Idle)
     val state: StateFlow<VideoModeState> = _state.asStateFlow()
@@ -145,6 +146,21 @@ internal class YumaVideoModeController(
                         )
                     if (gen != generation) return@launch
 
+                    if (counterpart == null) {
+                        Timber.tag(TAG).i("No official music video for %s; staying in audio-only Song mode", sourceSongId)
+                        withContext(Dispatchers.Main.immediate) {
+                            if (gen != generation) return@withContext
+                            activeSourceSongId = null
+                            activeTargetVideoId = null
+                            activePositionMap = null
+                            _isVideoModeEnabled.value = false
+                            _isResolving.value = false
+                            _state.value = VideoModeState.Idle
+                            onOfficialVideoUnavailable(sourceSongId)
+                        }
+                        return@launch
+                    }
+
                     val targetId = counterpart.targetVideoId
                     val quality = currentQualityProvider()
                     val streamResult =
@@ -156,23 +172,7 @@ internal class YumaVideoModeController(
                         )
                     if (gen != generation) return@launch
 
-                    val stream =
-                        streamResult.getOrElse { err ->
-                            // If heuristic counterpart failed stream resolution, retry with original songId
-                            if (targetId != sourceSongId) {
-                                YouTubeVideoStreamResolver
-                                    .resolveVideoStream(
-                                        videoId = sourceSongId,
-                                        videoQuality = quality,
-                                        connectivityManager = connectivityManagerProvider(),
-                                        isLowDataMode = isLowDataProvider(),
-                                    ).getOrElse {
-                                        throw err
-                                    }
-                            } else {
-                                throw err
-                            }
-                        }
+                    val stream = streamResult.getOrThrow()
                     if (gen != generation) return@launch
 
                     val effectiveTargetId = stream.videoId

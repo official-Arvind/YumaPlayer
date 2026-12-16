@@ -29,23 +29,23 @@ object MusicVideoResolver {
     private const val CACHE_MAX_ENTRIES = 200
 
     private data class CacheEntry(
-        val resolved: ResolvedMusicVideoCounterpart,
+        val resolved: ResolvedMusicVideoCounterpart?,
         val cachedAtMs: Long,
     )
 
     private val mutex = Mutex()
     private val cache = LinkedHashMap<String, CacheEntry>()
-    private val inFlight = mutableMapOf<String, CompletableDeferred<ResolvedMusicVideoCounterpart>>()
+    private val inFlight = mutableMapOf<String, CompletableDeferred<ResolvedMusicVideoCounterpart?>>()
 
     suspend fun resolveMusicVideo(
         songId: String,
         title: String,
         artists: List<String>,
         durationSec: Int?,
-    ): ResolvedMusicVideoCounterpart =
+    ): ResolvedMusicVideoCounterpart? =
         withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
-            val deferred: CompletableDeferred<ResolvedMusicVideoCounterpart>
+            val deferred: CompletableDeferred<ResolvedMusicVideoCounterpart?>
             val isOwner: Boolean
             mutex.withLock {
                 cache[songId]?.takeIf { now - it.cachedAtMs < CACHE_TTL_MS }?.let { return@withContext it.resolved }
@@ -75,10 +75,9 @@ object MusicVideoResolver {
                 deferred.cancel(e)
                 throw e
             } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Counterpart resolution failed for %s; using original videoId", songId)
-                val fallback = ResolvedMusicVideoCounterpart(targetVideoId = songId)
-                deferred.complete(fallback)
-                fallback
+                Timber.tag(TAG).w(e, "Counterpart resolution failed for %s; falling back to audio", songId)
+                deferred.complete(null)
+                null
             } finally {
                 withContext(NonCancellable) {
                     mutex.withLock { if (inFlight[songId] === deferred) inFlight.remove(songId) }
@@ -91,18 +90,18 @@ object MusicVideoResolver {
         title: String,
         artists: List<String>,
         durationSec: Int?,
-    ): ResolvedMusicVideoCounterpart {
+    ): ResolvedMusicVideoCounterpart? {
         // 1. Authoritative YouTube Music /next counterpart (playlistPanelVideoWrapperRenderer + segmentMap)
+        // Strictly accept Official Music Videos (MUSIC_VIDEO_TYPE_OMV) only — never UGC/fan/anime uploads.
         val counterpart = YouTube.getMusicVideoCounterpart(songId).getOrNull()
-        if (counterpart != null && counterpart.targetVideoId != songId) {
-            val type = counterpart.targetMusicVideoType
-            val isAcceptable = type == null || type.contains("OMV", ignoreCase = true) || type.contains("LIVE", ignoreCase = true) || type.contains("UGC", ignoreCase = true)
-            if (isAcceptable) {
+        if (counterpart != null) {
+            val targetType = counterpart.targetMusicVideoType
+            if (counterpart.targetVideoId != songId && targetType.equals("MUSIC_VIDEO_TYPE_OMV", ignoreCase = true)) {
                 Timber.tag(TAG).i(
-                    "Authoritative counterpart for %s -> %s (type=%s, segments=%d)",
+                    "Authoritative OMV counterpart for %s -> %s (type=%s, segments=%d)",
                     songId,
                     counterpart.targetVideoId,
-                    type,
+                    targetType,
                     counterpart.positionMap?.segments?.size ?: 0,
                 )
                 return ResolvedMusicVideoCounterpart(
@@ -111,34 +110,51 @@ object MusicVideoResolver {
                     isAuthoritative = true,
                 )
             }
+            if (counterpart.sourceMusicVideoType.equals("MUSIC_VIDEO_TYPE_OMV", ignoreCase = true)) {
+                Timber.tag(TAG).i("Track %s is already an authoritative OMV", songId)
+                return ResolvedMusicVideoCounterpart(
+                    targetVideoId = songId,
+                    positionMap = null,
+                    isAuthoritative = true,
+                )
+            }
+            Timber.tag(TAG).d(
+                "Skipping non-OMV counterpart for %s (target=%s, targetType=%s, sourceType=%s)",
+                songId,
+                counterpart.targetVideoId,
+                targetType,
+                counterpart.sourceMusicVideoType,
+            )
         }
 
-        // 2. Fallback: YouTube Music VIDEO search + Metrolist MusicVideoMatcher scoring
+        // 2. Strict official music video search fallback: YouTube Music VIDEO search requiring MUSIC_VIDEO_TYPE_OMV + artist match
         if (title.isNotBlank()) {
             val artistPart = artists.map { it.trim() }.filter { it.isNotBlank() }.take(2).joinToString(" ")
             val baseQuery = if (artistPart.isBlank()) title.trim() else "${title.trim()} $artistPart"
 
             val officialMatch =
-                YouTube.search("$baseQuery official video", SearchFilter.FILTER_VIDEO)
+                YouTube.search("$baseQuery official music video", SearchFilter.FILTER_VIDEO)
                     .getOrNull()
                     ?.items
-                    ?.let { MusicVideoMatcher.findBestMatch(title, artists, durationSec, it) }
+                    ?.let {
+                        MusicVideoMatcher.findBestMatch(
+                            trackTitle = title,
+                            trackArtists = artists,
+                            trackDurationSec = durationSec,
+                            candidates = it,
+                            requireOfficialMusicVideo = true,
+                        )
+                    }
 
-            val matched =
-                officialMatch ?: YouTube.search(baseQuery, SearchFilter.FILTER_VIDEO)
-                    .getOrNull()
-                    ?.items
-                    ?.let { MusicVideoMatcher.findBestMatch(title, artists, durationSec, it) }
-
-            if (matched != null && matched.id != songId) {
-                Timber.tag(TAG).i("Heuristic OMV match for %s -> %s (%s)", songId, matched.id, matched.title)
-                return ResolvedMusicVideoCounterpart(targetVideoId = matched.id, isAuthoritative = false)
+            if (officialMatch != null && officialMatch.id != songId) {
+                Timber.tag(TAG).i("Verified OMV search match for %s -> %s (%s)", songId, officialMatch.id, officialMatch.title)
+                return ResolvedMusicVideoCounterpart(targetVideoId = officialMatch.id, isAuthoritative = false)
             }
         }
 
-        // 3. Fallback: play the track's own YouTube videoId
-        Timber.tag(TAG).d("No separate OMV counterpart for %s; using original videoId", songId)
-        return ResolvedMusicVideoCounterpart(targetVideoId = songId, isAuthoritative = false)
+        // 3. Metrolist-style audio fallback: no official music video exists -> return null so audio continues uninterrupted
+        Timber.tag(TAG).i("No official music video (OMV) found for %s (%s); falling back to audio", songId, title)
+        return null
     }
 
     suspend fun clearCache() {
