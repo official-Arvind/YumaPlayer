@@ -5,6 +5,7 @@
 
 package re.muwmix.yuma.playback.video
 
+import android.net.ConnectivityManager
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +49,7 @@ sealed interface VideoModeState {
 internal class YumaVideoModeController(
     private val scope: CoroutineScope,
     private val currentQualityProvider: () -> VideoQuality,
-    private val isMeteredProvider: () -> Boolean,
+    private val connectivityManagerProvider: () -> ConnectivityManager,
     private val isLowDataProvider: () -> Boolean,
     private val currentPositionMsProvider: () -> Long,
     private val onReloadAudioForVideo: (sourceSongId: String, targetVideoId: String?, mappedPositionMs: Long, enableVideoAudio: Boolean) -> Unit,
@@ -140,10 +141,10 @@ internal class YumaVideoModeController(
                     val targetId = counterpart.targetVideoId
                     val quality = currentQualityProvider()
                     val streamResult =
-                        YouTubeVideoStreamResolver.resolve(
+                        YouTubeVideoStreamResolver.resolveVideoStream(
                             videoId = targetId,
-                            preferredQuality = quality,
-                            isMeteredNetwork = isMeteredProvider(),
+                            videoQuality = quality,
+                            connectivityManager = connectivityManagerProvider(),
                             isLowDataMode = isLowDataProvider(),
                         )
                     if (gen != generation) return@launch
@@ -153,10 +154,10 @@ internal class YumaVideoModeController(
                             // If heuristic counterpart failed stream resolution, retry with original songId
                             if (targetId != sourceSongId) {
                                 YouTubeVideoStreamResolver
-                                    .resolve(
+                                    .resolveVideoStream(
                                         videoId = sourceSongId,
-                                        preferredQuality = quality,
-                                        isMeteredNetwork = isMeteredProvider(),
+                                        videoQuality = quality,
+                                        connectivityManager = connectivityManagerProvider(),
                                         isLowDataMode = isLowDataProvider(),
                                     ).getOrElse {
                                         throw err

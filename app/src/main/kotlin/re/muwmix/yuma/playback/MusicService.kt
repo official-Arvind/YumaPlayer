@@ -324,8 +324,8 @@ class MusicService :
                         ?: re.muwmix.yuma.constants.VideoQuality.AUTO
                 }
             },
-            isMeteredProvider = {
-                connectivityManager.isActiveNetworkMetered
+            connectivityManagerProvider = {
+                connectivityManager
             },
             isLowDataProvider = {
                 applicationContext.isLowDataModeActive()
