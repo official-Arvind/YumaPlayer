@@ -26,6 +26,7 @@ data class ResolvedYouTubeVideo(
     val qualityLabel: String,
     val clientUserAgent: String,
     val expiresAtMs: Long,
+    val isProgressive: Boolean = false,
 )
 
 object YouTubeVideoStreamResolver {
@@ -190,6 +191,7 @@ object YouTubeVideoStreamResolver {
                         isLowDataMode = isLowDataMode,
                     )
                     if (candidates.isEmpty()) continue
+                    val progressiveItags = response.streamingData?.formats.orEmpty().map { it.itag }.toSet()
 
                     for (candidate in candidates) {
                         if (PlaybackFormatSelector.shouldSkipCipheredWebCandidate(client, candidate, authState)) continue
@@ -217,6 +219,7 @@ object YouTubeVideoStreamResolver {
                             qualityLabel = label,
                             clientUserAgent = client.userAgent,
                             expiresAtMs = System.currentTimeMillis() + expireSecs * 1000L,
+                            isProgressive = candidate.itag in progressiveItags,
                         )
                         videoUrlCache[cacheKey] = resolved
                         Timber.tag(TAG).i(

@@ -334,32 +334,24 @@ class MusicService :
                 runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
             },
             onReloadAudioForVideo = { sourceSongId, targetVideoId, mappedPositionMs, enableVideoAudio ->
-                val currentId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
-                if (currentId != sourceSongId) return@YumaVideoModeController
-                val desiredSource = if (enableVideoAudio) PlaybackSource.YT_MUSIC else currentPlaybackSource
-                val actualSource = actualPlaybackSources.value[sourceSongId] ?: currentPlaybackSource
-                val needsReload =
-                    actualSource != desiredSource ||
-                        (targetVideoId != null && targetVideoId != sourceSongId) ||
-                        !enableVideoAudio
-                if (needsReload) {
-                    val index = player.currentMediaItemIndex
-                    if (index != androidx.media3.common.C.INDEX_UNSET && index in 0 until player.mediaItemCount) {
-                        val wasPlaying = player.playWhenReady
-                        runCatching { cancelCrossfade(resetVolume = true, resetPauseAtEnd = false) }
-                        player.stop()
-                        player.seekTo(index, mappedPositionMs.coerceAtLeast(0L))
-                        player.prepare()
-                        player.playWhenReady = wasPlaying
-                        timber.log.Timber.tag("MusicService").i(
-                            "Video mode=%s reloaded audio (source=%s targetVideo=%s) for %s at %dms",
-                            enableVideoAudio,
-                            desiredSource,
-                            targetVideoId ?: sourceSongId,
-                            sourceSongId,
-                            mappedPositionMs,
-                        )
-                    }
+                val currentItem = runCatching { player.currentMediaItem }.getOrNull()
+                if (currentItem?.mediaId != sourceSongId) return@YumaVideoModeController
+                val index = player.currentMediaItemIndex
+                if (index != androidx.media3.common.C.INDEX_UNSET && index in 0 until player.mediaItemCount) {
+                    val wasPlaying = player.playWhenReady
+                    runCatching { cancelCrossfade(resetVolume = true, resetPauseAtEnd = false) }
+                    player.stop()
+                    player.replaceMediaItem(index, currentItem)
+                    player.seekTo(index, mappedPositionMs.coerceAtLeast(0L))
+                    player.prepare()
+                    player.playWhenReady = wasPlaying
+                    timber.log.Timber.tag("MusicService").i(
+                        "Switched mode -> %s (targetVideo=%s) for %s at %dms (single ExoPlayer)",
+                        if (enableVideoAudio) "VIDEO" else "SONG",
+                        targetVideoId ?: sourceSongId,
+                        sourceSongId,
+                        mappedPositionMs,
+                    )
                 }
             },
         ).also { ctrl ->
@@ -888,6 +880,7 @@ class MusicService :
                 .apply {
                     addAnalyticsListener(PlaybackStatsListener(false, playerListeners))
                     addListener(playerListeners.audioEffectPlayerListener)
+                    videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                     setOffloadEnabled(false)
                 }
         registerStreamInspector(localPlayer, localInspector)
