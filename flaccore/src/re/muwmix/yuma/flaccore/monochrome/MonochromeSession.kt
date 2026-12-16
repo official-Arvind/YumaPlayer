@@ -50,7 +50,11 @@ class MonochromeSessionManager(
 
     suspend fun sessionFor(): String? {
         ensureLoaded()
-        val held = liveSession()
+        var held = liveSession()
+        if (held == null || held.expiresAtS - RenewAheadS <= nowSeconds()) {
+            reloadFromStore()
+            held = liveSession()
+        }
         if (held != null && held.expiresAtS - RenewAheadS > nowSeconds()) return held.value
         val running = startCheck()
         // a held session near its end plays now; renewal continues in the background
@@ -146,11 +150,18 @@ class MonochromeSessionManager(
 
     private suspend fun ensureLoaded() {
         if (loaded) return
+        reloadFromStore()
+    }
+
+    private suspend fun reloadFromStore() {
         mutex.withLock {
-            if (loaded) return
             val value = kvStore.get(SessionKey)
             val expiresAtS = kvStore.get(SessionExpiresKey)?.toLongOrNull()
-            session = if (value != null && expiresAtS != null) Session(value, expiresAtS) else null
+            if (!value.isNullOrBlank() && expiresAtS != null && expiresAtS > nowSeconds()) {
+                session = Session(value, expiresAtS)
+            } else if (!loaded) {
+                session = if (value != null && expiresAtS != null) Session(value, expiresAtS) else null
+            }
             loaded = true
         }
     }
