@@ -341,7 +341,8 @@ class MusicService :
                     val wasPlaying = player.playWhenReady
                     runCatching { cancelCrossfade(resetVolume = true, resetPauseAtEnd = false) }
                     player.stop()
-                    player.replaceMediaItem(index, currentItem)
+                    player.removeMediaItem(index)
+                    player.addMediaItem(index, currentItem)
                     player.seekTo(index, mappedPositionMs.coerceAtLeast(0L))
                     player.prepare()
                     player.playWhenReady = wasPlaying
