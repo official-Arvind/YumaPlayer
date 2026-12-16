@@ -98,12 +98,20 @@ internal fun MusicService.resolvePlaybackDataSpec(
             allowCacheShortCircuit = allowCacheShortCircuit,
         )
     }
+    val videoOverrideId = videoModeController.activeAudioOverrideVideoId(mediaId)
+    if (videoOverrideId != null && videoOverrideId != mediaId) {
+        Timber.tag("MusicVideoResolver").i("Routing audio for %s -> OMV %s (YT_MUSIC Opus)", mediaId, videoOverrideId)
+        return resolvePlaybackDataSpec(
+            dataSpec = dataSpec.buildUpon().setUri(videoOverrideId).setKey(ytStreamCacheKey(videoOverrideId)).build(),
+            allowCacheShortCircuit = allowCacheShortCircuit,
+        )
+    }
     val startTime = android.os.SystemClock.elapsedRealtime()
 
     Timber.tag("PlaybackTiming").i("[$mediaId] START resolvePlaybackDataSpec (allowCache=$allowCacheShortCircuit)")
 
     val authFingerprint = YouTube.currentPlaybackAuthState().fingerprint
-    val currentSource = currentPlaybackSource
+    val currentSource = if (videoModeEnabledFlow.value) PlaybackSource.YT_MUSIC else currentPlaybackSource
 
     val memProbeStart = android.os.SystemClock.elapsedRealtime()
     val memoryUrl = resolveFromMemoryUrlPolicy(
