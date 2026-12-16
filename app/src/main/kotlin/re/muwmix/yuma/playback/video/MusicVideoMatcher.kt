@@ -46,9 +46,13 @@ object MusicVideoMatcher {
             "fan-made", "fanmade", "slowed", "sped up", "sped-up", "speed up",
             "nightcore", "8d audio", "8d", "gameplay", "walkthrough", "teaser",
             "trailer", "behind the scenes", "synthesia",
+            "anime", "amv", "edit", "status", "whatsapp", "lofi", "lo-fi",
+            "lo fi", "lyrical", "lyric video", "lyrics video", "audio only",
+            "full audio", "official audio", "jukebox", "unplugged", "reprise",
+            "live", "concert", "visualizer", "visualiser",
         ).map { variant ->
             val word = normalizeTitle(variant)
-            Regex("""(?:|\s|^)${Regex.escape(word)}(?:|\s|$)""", RegexOption.IGNORE_CASE)
+            Regex("""(?:\b|\s|^)${Regex.escape(word)}(?:\b|\s|$)""", RegexOption.IGNORE_CASE)
         }
 
     fun findBestMatch(
@@ -56,11 +60,18 @@ object MusicVideoMatcher {
         trackArtists: List<String>,
         trackDurationSec: Int?,
         candidates: List<YTItem>,
+        requireOfficialMusicVideo: Boolean = true,
     ): SongItem? {
         val videos =
             candidates
                 .filterIsInstance<SongItem>()
-                .filter { durationCompatible(trackDurationSec, it.duration) }
+                .filter { candidate ->
+                    if (requireOfficialMusicVideo) {
+                        val mvt = candidate.endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
+                        if (!mvt.equals("MUSIC_VIDEO_TYPE_OMV", ignoreCase = true)) return@filter false
+                    }
+                    durationCompatible(trackDurationSec, candidate.duration)
+                }
         if (videos.isEmpty()) return null
 
         val artistNames = trackArtists.map(::normalizeName).filter { it.isNotBlank() }.toSet()
@@ -76,23 +87,25 @@ object MusicVideoMatcher {
                 val artistMatches =
                     artistNames.isEmpty() ||
                         candidateMatchesTrackArtist(candidateArtistNames, artistNames)
-                val artistInTitle =
-                    artistNames.any { artist ->
-                        artist.length >= MIN_ARTIST_NAME_LENGTH && normalizeTitle(candidate.title).contains(artist)
-                    }
+                if (!artistMatches) return@filter false
+
                 val coreCandidate = cleanCoreTitle(candidate.title)
+                val strippedCandidate = cleanCoreTitle(stripArtistPrefix(candidate.title, artistNames))
                 val closeTitle =
                     coreCandidate == coreTrack ||
+                        strippedCandidate == coreTrack ||
                         normalizeTitle(candidate.title) == normalizeTitle(trackTitle) ||
-                        levenshteinSimilarity(coreCandidate, coreTrack) >= LEVENSHTEIN_TITLE_THRESHOLD
+                        levenshteinSimilarity(coreCandidate, coreTrack) >= LEVENSHTEIN_TITLE_THRESHOLD ||
+                        levenshteinSimilarity(strippedCandidate, coreTrack) >= LEVENSHTEIN_TITLE_THRESHOLD
 
-                (artistMatches && closeTitle) || artistInTitle || artistMatches
+                closeTitle
             }
 
+        val minScore = if (requireOfficialMusicVideo) 6 else 1
         return eligible
             .mapNotNull { candidate ->
                 val score = scoreCandidate(trackTitle, trackDurationSec, candidate, artistNames)
-                if (score > 0) candidate to score else null
+                if (score >= minScore) candidate to score else null
             }.maxByOrNull { it.second }
             ?.first
     }

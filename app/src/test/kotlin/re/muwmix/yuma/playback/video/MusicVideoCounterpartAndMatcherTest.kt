@@ -14,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import re.muwmix.yuma.innertube.models.Artist
 import re.muwmix.yuma.innertube.models.SongItem
+import re.muwmix.yuma.innertube.models.WatchEndpoint
 import re.muwmix.yuma.innertube.musicvideo.CounterpartPositionMap
 import re.muwmix.yuma.innertube.musicvideo.CounterpartSegment
 import re.muwmix.yuma.innertube.musicvideo.parseMusicVideoCounterpart
@@ -77,6 +78,18 @@ class MusicVideoCounterpartAndMatcherTest {
         assertEquals(45_000L, parsed.positionMap!!.mapPosition(30_000L))
     }
 
+    private fun omvEndpoint(videoId: String, type: String = "MUSIC_VIDEO_TYPE_OMV"): WatchEndpoint =
+        WatchEndpoint(
+            videoId = videoId,
+            watchEndpointMusicSupportedConfigs =
+                WatchEndpoint.WatchEndpointMusicSupportedConfigs(
+                    watchEndpointMusicConfig =
+                        WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig(
+                            musicVideoType = type,
+                        ),
+                ),
+        )
+
     @Test
     fun `MusicVideoMatcher disqualifies covers remixes slowed and picks official video`() {
         val official =
@@ -86,6 +99,7 @@ class MusicVideoCounterpartAndMatcherTest {
                 artists = listOf(Artist("A. R. Rahman", null)),
                 duration = 407,
                 thumbnail = "",
+                endpoint = omvEndpoint("omv123", "MUSIC_VIDEO_TYPE_OMV"),
             )
         val remix =
             SongItem(
@@ -94,6 +108,7 @@ class MusicVideoCounterpartAndMatcherTest {
                 artists = listOf(Artist("DJ Random", null)),
                 duration = 420,
                 thumbnail = "",
+                endpoint = omvEndpoint("rmx999", "MUSIC_VIDEO_TYPE_UGC"),
             )
         val match =
             MusicVideoMatcher.findBestMatch(
@@ -105,7 +120,30 @@ class MusicVideoCounterpartAndMatcherTest {
         assertNotNull(match)
         assertEquals("omv123", match!!.id)
         assertTrue(MusicVideoMatcher.isDisqualifiedVariant("Hai Rama", "Hai Rama Piano Cover"))
+        assertTrue(MusicVideoMatcher.isDisqualifiedVariant("Nasamajh", "Nasamajh Anime Edit"))
         assertFalse(MusicVideoMatcher.isDisqualifiedVariant("Hai Rama", "Hai Rama (Official Video)"))
+    }
+
+    @Test
+    fun `MusicVideoMatcher rejects UGC fan uploads when requireOfficialMusicVideo is true`() {
+        val ugcFanUpload =
+            SongItem(
+                id = "ugc777",
+                title = "Nasamajh - Aditya Rikhari",
+                artists = listOf(Artist("Aditya Rikhari", null)),
+                duration = 210,
+                thumbnail = "",
+                endpoint = omvEndpoint("ugc777", "MUSIC_VIDEO_TYPE_UGC"),
+            )
+        val match =
+            MusicVideoMatcher.findBestMatch(
+                trackTitle = "Nasamajh",
+                trackArtists = listOf("Aditya Rikhari"),
+                trackDurationSec = 210,
+                candidates = listOf(ugcFanUpload),
+                requireOfficialMusicVideo = true,
+            )
+        assertNull(match)
     }
 
     @Test

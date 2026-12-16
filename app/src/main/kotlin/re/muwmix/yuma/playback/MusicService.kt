@@ -355,6 +355,13 @@ class MusicService :
                     )
                 }
             },
+            onOfficialVideoUnavailable = {
+                android.widget.Toast.makeText(
+                    applicationContext,
+                    R.string.video_no_official_fallback,
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            },
         ).also { ctrl ->
             scope.launch {
                 currentMediaMetadata.collect { meta ->
@@ -409,6 +416,7 @@ class MusicService :
             database = database,
             dataStore = dataStore,
             actualPlaybackSources = actualPlaybackSources,
+            videoModeStateFlow = videoModeStateFlow,
         )
     }
 
