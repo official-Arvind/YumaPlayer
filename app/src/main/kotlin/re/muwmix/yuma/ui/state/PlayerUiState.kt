@@ -83,5 +83,6 @@ data class PlayerUiState(
     val transitionMarker: TransitionMarker? = null,
     val isMixing: Boolean = false,
     val playbackError: androidx.media3.common.PlaybackException? = null,
+    val isVideoMode: Boolean = false,
 )
 

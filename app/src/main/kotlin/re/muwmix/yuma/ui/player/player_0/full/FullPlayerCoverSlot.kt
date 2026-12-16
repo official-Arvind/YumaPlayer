@@ -37,11 +37,28 @@ import re.muwmix.yuma.ui.player.player_0.playerArtworkFade
 import re.muwmix.yuma.ui.state.PlayerUiState
 import re.muwmix.yuma.LocalAnimationsDisabled
 import re.muwmix.yuma.constants.DisablePlayerCoverAnimationsKey
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.flow.StateFlow
+import re.muwmix.yuma.constants.AutoPlayVideoModeKey
+import re.muwmix.yuma.constants.VideoKeepScreenOnKey
+import re.muwmix.yuma.constants.VideoQuality
+import re.muwmix.yuma.constants.VideoQualityKey
+import re.muwmix.yuma.constants.VideoResizeMode
+import re.muwmix.yuma.constants.VideoResizeModeKey
+import re.muwmix.yuma.constants.YouTubeVideoEnabledKey
+import re.muwmix.yuma.ui.player.video.FullscreenYouTubeVideoDialog
+import re.muwmix.yuma.ui.player.video.YouTubeVideoPlayer
+import re.muwmix.yuma.utils.isLocalMediaId
+import re.muwmix.yuma.utils.rememberEnumPreference
 import re.muwmix.yuma.utils.rememberPreference
 
 @Composable
 internal fun FullPlayerCoverSlot(
     state: PlayerUiState,
+    playbackProgress: StateFlow<Long>,
     canvasState: PlayerCanvasState,
     motionState: FullPlayerMotionState,
     rootCoordinates: LayoutCoordinates?,
@@ -64,6 +81,25 @@ internal fun FullPlayerCoverSlot(
         isPlaying = state.isPlaying,
         disabled = disableCoverAnimations,
     )
+    val (youtubeVideoEnabled) = rememberPreference(YouTubeVideoEnabledKey, defaultValue = true)
+    val (videoQuality) = rememberEnumPreference(VideoQualityKey, defaultValue = VideoQuality.AUTO)
+    val (videoResizeMode) = rememberEnumPreference(VideoResizeModeKey, defaultValue = VideoResizeMode.FIT)
+    val (autoPlayVideoMode) = rememberPreference(AutoPlayVideoModeKey, defaultValue = false)
+    val (videoKeepScreenOn) = rememberPreference(VideoKeepScreenOnKey, defaultValue = true)
+
+    val canPlayYouTubeVideo =
+        youtubeVideoEnabled &&
+            state.trackUrl.isNotBlank() &&
+            !state.trackUrl.isLocalMediaId()
+    val isVideoActive = canPlayYouTubeVideo && state.isVideoMode
+    var isFullscreenVideo by remember(state.trackUrl) { mutableStateOf(false) }
+
+    LaunchedEffect(state.trackUrl, autoPlayVideoMode, youtubeVideoEnabled) {
+        if (youtubeVideoEnabled && autoPlayVideoMode && canPlayYouTubeVideo && !state.isVideoMode) {
+            onAction(PlayerAction.SetVideoMode(true))
+        }
+    }
+
     val coverMorphState = LocalCoverMorphState.current
     val isSharedCanvasMounted = LocalCanvasPlaybackController.current != null
 
@@ -156,7 +192,7 @@ internal fun FullPlayerCoverSlot(
                     songTitle = state.title,
                     artistName = state.artist,
                     isPlaying = state.isPlaying,
-                    canvasHostEnabled = !state.isImmersiveEnabled && isSharedCanvasMounted,
+                    canvasHostEnabled = !isVideoActive && !state.isImmersiveEnabled && isSharedCanvasMounted,
                     canvasState = canvasState,
                     onNext = { onAction(PlayerAction.Next) },
                     onPrevious = { onAction(PlayerAction.SkipPrevious) },
@@ -168,7 +204,48 @@ internal fun FullPlayerCoverSlot(
                         }
                     }
                 )
+
+                if (isVideoActive) {
+                    val isVideoCardVisible by remember(slideOffset, queueFractionProvider, lyricsFractionProvider, isFullscreenVideo) {
+                        derivedStateOf {
+                            !isFullscreenVideo &&
+                                slideOffset() > 0.25f &&
+                                queueFractionProvider() < 0.7f &&
+                                lyricsFractionProvider() < 0.7f
+                        }
+                    }
+                    YouTubeVideoPlayer(
+                        videoId = state.trackUrl,
+                        isPlaying = state.isPlaying,
+                        playbackProgress = playbackProgress,
+                        videoQuality = videoQuality,
+                        resizeMode = videoResizeMode,
+                        keepScreenOn = videoKeepScreenOn,
+                        isVisible = isVideoCardVisible,
+                        onSwitchToSong = { onAction(PlayerAction.SetVideoMode(false)) },
+                        onAction = onAction,
+                        onToggleFullscreen = { isFullscreenVideo = true },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                }
             }
         }
+    }
+
+    if (isVideoActive && isFullscreenVideo) {
+        FullscreenYouTubeVideoDialog(
+            videoId = state.trackUrl,
+            title = state.title,
+            isPlaying = state.isPlaying,
+            playbackProgress = playbackProgress,
+            videoQuality = videoQuality,
+            resizeMode = videoResizeMode,
+            keepScreenOn = videoKeepScreenOn,
+            onAction = onAction,
+            onSwitchToSong = { onAction(PlayerAction.SetVideoMode(false)) },
+            onDismiss = { isFullscreenVideo = false },
+        )
     }
 }

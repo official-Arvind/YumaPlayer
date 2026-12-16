@@ -105,6 +105,11 @@ class PlayerConnection(
             database.lyrics(mediaMetadata?.id)
         }
     val currentPlaybackSource = service.currentPlaybackSourceFlow
+    val videoModeEnabled = service.videoModeEnabledFlow
+
+    fun setVideoModeEnabled(enabled: Boolean) {
+        service.setVideoModeEnabled(enabled)
+    }
     val currentFormat =
         combine(
             mediaMetadata,

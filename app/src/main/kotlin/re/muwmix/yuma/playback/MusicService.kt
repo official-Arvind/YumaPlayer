@@ -310,6 +310,36 @@ class MusicService :
         set(value) { currentPlaybackSourceFlow.value = value }
 
     internal val actualPlaybackSources = MutableStateFlow<Map<String, PlaybackSource>>(emptyMap())
+    internal val videoModeEnabledFlow = MutableStateFlow(false)
+
+    fun setVideoModeEnabled(enabled: Boolean) {
+        if (videoModeEnabledFlow.value == enabled) return
+        videoModeEnabledFlow.value = enabled
+        val mediaId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
+        if (mediaId.isNullOrBlank() || mediaId.startsWith("local:")) return
+        val desiredSource = if (enabled) PlaybackSource.YT_MUSIC else currentPlaybackSource
+        val actualSource = actualPlaybackSources.value[mediaId] ?: currentPlaybackSource
+        if (actualSource != desiredSource) {
+            val index = player.currentMediaItemIndex
+            if (index != androidx.media3.common.C.INDEX_UNSET && index in 0 until player.mediaItemCount) {
+                val resumePos = player.currentPosition.coerceAtLeast(0L)
+                val wasPlaying = player.playWhenReady
+                runCatching { cancelCrossfade() }
+                player.stop()
+                player.seekTo(index, resumePos)
+                player.prepare()
+                player.playWhenReady = wasPlaying
+                Timber.tag("MusicService").i(
+                    "Video mode=%s switched audio source %s -> %s for %s at %dms",
+                    enabled,
+                    actualSource,
+                    desiredSource,
+                    mediaId,
+                    resumePos,
+                )
+            }
+        }
+    }
 
     internal fun setActualPlaybackSource(mediaId: String, source: PlaybackSource) {
         if (mediaId.isBlank()) return

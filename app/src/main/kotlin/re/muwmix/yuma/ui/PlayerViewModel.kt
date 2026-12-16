@@ -204,6 +204,17 @@ class PlayerViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            connectionHolder.connection
+                .filterNotNull()
+                .flatMapLatest { connection -> connection.videoModeEnabled }
+                .collect { videoMode ->
+                    _uiState.update { current ->
+                        if (current.isVideoMode == videoMode) current else current.copy(isVideoMode = videoMode)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
             settingsRepository.lyricsRomanizationPrefsFlow.collect { prefs ->
                 _uiState.update { it.copy(lyricsRomanizationPrefs = prefs) }
                 if (_uiState.value.lyricsList.isNotEmpty()) {
@@ -268,6 +279,8 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.ToggleCodecInfo -> appearanceStateHolder.toggleCodecInfo()
             is PlayerAction.ToggleAlbumCoverGlow -> appearanceStateHolder.toggleAlbumCoverGlow()
             is PlayerAction.ToggleLiveBackground -> appearanceStateHolder.toggleLiveBackground()
+            is PlayerAction.SetVideoMode -> setVideoMode(action.enabled)
+            is PlayerAction.ToggleVideoMode -> setVideoMode(!_uiState.value.isVideoMode)
             is PlayerAction.UpdateColors -> {
                 appearanceStateHolder.updateColors(action.vibrant, action.darkMuted, action.gradient)
             }
@@ -441,6 +454,10 @@ class PlayerViewModel @Inject constructor(
             appearanceStateHolder.resetColors()
         }
 
+        if (trackUrl.isLocalMediaId() && _uiState.value.isVideoMode) {
+            setVideoMode(false)
+        }
+
         if (_uiState.value.isLyricsVisible && _uiState.value.isAutoDownloadEnabled) {
             fetchLyrics()
         }
@@ -549,6 +566,13 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleRepeat() {
         playbackStateHolder.toggleRepeat()
+    }
+
+    fun setVideoMode(enabled: Boolean) {
+        val currentTrackId = _uiState.value.trackUrl
+        val target = if (enabled && (currentTrackId.isBlank() || currentTrackId.isLocalMediaId())) false else enabled
+        playerConnection?.setVideoModeEnabled(target)
+        _uiState.update { it.copy(isVideoMode = target) }
     }
 
     fun toggleLike() {

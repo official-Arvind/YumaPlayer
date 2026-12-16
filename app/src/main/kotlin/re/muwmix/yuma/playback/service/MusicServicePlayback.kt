@@ -103,7 +103,7 @@ internal fun MusicService.resolvePlaybackDataSpec(
     Timber.tag("PlaybackTiming").i("[$mediaId] START resolvePlaybackDataSpec (allowCache=$allowCacheShortCircuit)")
 
     val authFingerprint = YouTube.currentPlaybackAuthState().fingerprint
-    val currentSource = currentPlaybackSource
+    val currentSource = if (videoModeEnabledFlow.value) PlaybackSource.YT_MUSIC else currentPlaybackSource
 
     val memProbeStart = android.os.SystemClock.elapsedRealtime()
     val memoryUrl = resolveFromMemoryUrlPolicy(

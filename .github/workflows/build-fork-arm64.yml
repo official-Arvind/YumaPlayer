@@ -2,7 +2,7 @@ name: Build Fork ARM64 Release APK
 
 on:
   push:
-    branches: [ main, complete ]
+    branches: [ main, complete, video-player ]
   workflow_dispatch:
 
 permissions:
