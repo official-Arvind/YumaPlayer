@@ -33,7 +33,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run flaccore and PR playback unit tests
-        run: ./gradlew :flaccore:test :app:testGmsMobileArm64DebugUnitTest --tests "re.muwmix.yuma.playback.LosslessDownloadAndCachePolicyTest" --tests "re.muwmix.yuma.playback.SourceIsolatedValidatorTest"
+        run: ./gradlew --refresh-dependencies :flaccore:test :app:testGmsMobileArm64DebugUnitTest --tests "re.muwmix.yuma.playback.LosslessDownloadAndCachePolicyTest" --tests "re.muwmix.yuma.playback.SourceIsolatedValidatorTest" --tests "re.muwmix.yuma.utils.resolver.YouTubeVideoFormatSelectorTest"
 
       - name: Build GMS Mobile ARM64 Release APK
         run: ./gradlew assembleGmsMobileArm64Release
