@@ -10,10 +10,14 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,15 +43,21 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -432,6 +443,29 @@ fun FullscreenYouTubeVideoDialog(
     onDismiss: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    var controlsVisible by remember { mutableStateOf(true) }
+    var positionMs by remember { mutableLongStateOf(player?.currentPosition?.coerceAtLeast(0L) ?: 0L) }
+    var durationMs by remember { mutableLongStateOf(player?.duration?.coerceAtLeast(0L) ?: 0L) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubPositionMs by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(player) {
+        while (true) {
+            if (player != null && !isScrubbing) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+                durationMs = player.duration.coerceAtLeast(0L)
+            }
+            delay(500L)
+        }
+    }
+
+    LaunchedEffect(controlsVisible, isPlaying, isScrubbing) {
+        if (controlsVisible && isPlaying && !isScrubbing) {
+            delay(4000L)
+            controlsVisible = false
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties =
@@ -444,7 +478,11 @@ fun FullscreenYouTubeVideoDialog(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(colorScheme.scrim),
+                    .background(colorScheme.scrim)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { controlsVisible = !controlsVisible },
         ) {
             YouTubeVideoPlayer(
                 player = player,
@@ -465,76 +503,148 @@ fun FullscreenYouTubeVideoDialog(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            Row(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(horizontal = 16.dp, vertical = 28.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(220)),
+                modifier = Modifier.align(Alignment.TopStart),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.video_exit_fullscreen),
-                            tint = colorScheme.onSurface,
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                    ) {
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.video_exit_fullscreen),
+                                tint = colorScheme.onSurface,
+                            )
+                        }
                     }
+                    Text(
+                        text = title,
+                        color = colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    text = title,
-                    color = colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
 
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(220)),
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 32.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 28.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    IconButton(onClick = { onAction(PlayerAction.SkipPrevious) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = null,
-                            tint = colorScheme.onSurface,
-                            modifier = Modifier.size(30.dp),
-                        )
+                    val safeDuration = durationMs.coerceAtLeast(1L)
+                    val displayPos = if (isScrubbing) scrubPositionMs.toLong() else positionMs.coerceIn(0L, safeDuration)
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = formatVideoTimeMs(displayPos),
+                                color = colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Slider(
+                                value = displayPos.toFloat(),
+                                valueRange = 0f..safeDuration.toFloat(),
+                                onValueChange = {
+                                    isScrubbing = true
+                                    scrubPositionMs = it
+                                },
+                                onValueChangeFinished = {
+                                    val target = scrubPositionMs.toLong().coerceIn(0L, safeDuration)
+                                    player?.seekTo(target)
+                                    positionMs = target
+                                    isScrubbing = false
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colorScheme.primary,
+                                    activeTrackColor = colorScheme.primary,
+                                    inactiveTrackColor = colorScheme.onSurface.copy(alpha = 0.28f),
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = formatVideoTimeMs(durationMs),
+                                color = colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
                     }
-                    IconButton(onClick = { onAction(PlayerAction.PlayPause) }) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = colorScheme.onSurface,
-                            modifier = Modifier.size(38.dp),
-                        )
-                    }
-                    IconButton(onClick = { onAction(PlayerAction.Next) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = null,
-                            tint = colorScheme.onSurface,
-                            modifier = Modifier.size(30.dp),
-                        )
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { onAction(PlayerAction.SkipPrevious) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipPrevious,
+                                    contentDescription = "Previous",
+                                    tint = colorScheme.onSurface,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                            IconButton(onClick = { onAction(PlayerAction.PlayPause) }) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = colorScheme.onSurface,
+                                    modifier = Modifier.size(38.dp),
+                                )
+                            }
+                            IconButton(onClick = { onAction(PlayerAction.Next) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = "Next",
+                                    tint = colorScheme.onSurface,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun formatVideoTimeMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return "%d:%02d".format(mins, secs)
 }
 
 private class RoundedCornerOutlineProvider(

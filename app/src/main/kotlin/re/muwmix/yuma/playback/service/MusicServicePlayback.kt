@@ -101,10 +101,12 @@ internal fun MusicService.resolvePlaybackDataSpec(
     val videoOverrideId = videoModeController.activeAudioOverrideVideoId(mediaId)
     if (videoOverrideId != null && videoOverrideId != mediaId) {
         Timber.tag("MusicVideoResolver").i("Routing audio for %s -> OMV %s (YT_MUSIC Opus)", mediaId, videoOverrideId)
-        return resolvePlaybackDataSpec(
+        val overridden = resolvePlaybackDataSpec(
             dataSpec = dataSpec.buildUpon().setUri(videoOverrideId).setKey(ytStreamCacheKey(videoOverrideId)).build(),
             allowCacheShortCircuit = allowCacheShortCircuit,
         )
+        setActualPlaybackSource(mediaId, PlaybackSource.YT_MUSIC)
+        return overridden
     }
     val startTime = android.os.SystemClock.elapsedRealtime()
 
@@ -129,7 +131,10 @@ internal fun MusicService.resolvePlaybackDataSpec(
             memoryUrl.key?.startsWith(STREAM_V2_FLAC_PREFIX) == true || memoryUrl.key?.startsWith(LEGACY_FLAC_CACHE_KEY_PREFIX) == true -> PlaybackSource.FLAC
             else -> PlaybackSource.YT_MUSIC
         }
-        if (!(videoModeEnabledFlow.value && actual == PlaybackSource.FLAC)) {
+        val sourceMismatch =
+            (videoModeEnabledFlow.value && actual == PlaybackSource.FLAC) ||
+                (!videoModeEnabledFlow.value && currentSource == PlaybackSource.FLAC && actual == PlaybackSource.YT_MUSIC)
+        if (!sourceMismatch) {
             setActualPlaybackSource(mediaId, actual)
             Timber.tag("PlaybackTiming").i(
                 "[$mediaId] MEMORY URL HIT! Resolved in ${memProbeDuration}ms (Total: ${android.os.SystemClock.elapsedRealtime() - startTime}ms)"
