@@ -324,12 +324,12 @@ class MusicService :
             if (index != androidx.media3.common.C.INDEX_UNSET && index in 0 until player.mediaItemCount) {
                 val resumePos = player.currentPosition.coerceAtLeast(0L)
                 val wasPlaying = player.playWhenReady
-                runCatching { cancelCrossfade() }
+                runCatching { cancelCrossfade(resetVolume = true, resetPauseAtEnd = false) }
                 player.stop()
                 player.seekTo(index, resumePos)
                 player.prepare()
                 player.playWhenReady = wasPlaying
-                Timber.tag("MusicService").i(
+                timber.log.Timber.tag("MusicService").i(
                     "Video mode=%s switched audio source %s -> %s for %s at %dms",
                     enabled,
                     actualSource,
