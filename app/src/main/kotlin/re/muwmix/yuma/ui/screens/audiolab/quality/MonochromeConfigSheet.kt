@@ -68,6 +68,7 @@ internal fun MonochromeConfigSheet(
     serversRaw: String,
     onServersRawChange: (String) -> Unit,
     sessionState: MonochromeSessionUiState = MonochromeSessionUiState(false, 0L),
+    onOpenSessionBrowser: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val servers = remember(serversRaw) { parseRelayServers(serversRaw) }
@@ -132,6 +133,25 @@ internal fun MonochromeConfigSheet(
                         else -> stringResource(R.string.monochrome_session_inactive_desc)
                     },
                     icon = { Icon(painterResource(R.drawable.language), null) },
+                    onClick = onOpenSessionBrowser,
+                    trailingContent = onOpenSessionBrowser?.let { openBrowser ->
+                        {
+                            YumaButton(
+                                onClick = openBrowser,
+                                variant = YumaButtonVariant.Secondary,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (sessionState.active) R.string.monochrome_session_refresh
+                                        else R.string.monochrome_session_open
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    },
                 )
             }
             item {

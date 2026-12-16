@@ -7,6 +7,7 @@
 
 package re.muwmix.yuma.ui.screens.audiolab.quality
 
+import android.app.Activity
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -77,8 +78,8 @@ fun AudioQualitySourcesScreen(
     val (playbackSource, onPlaybackSourceChange) = rememberEnumPreference(PlaybackSourceKey, PlaybackSource.YT_MUSIC)
     val (enableMonochrome, onEnableMonochromeChange) = rememberPreference(EnableMonochromeKey, true)
     val (monochromeServers, onMonochromeServersChange) = rememberPreference(MonochromeServersKey, "")
-    val (monochromeSession, _) = rememberPreference(MonochromeSessionKey, "")
-    val (monochromeSessionExpires, _) = rememberPreference(MonochromeSessionExpiresKey, "")
+    val (monochromeSession, onMonochromeSessionChange) = rememberPreference(MonochromeSessionKey, "")
+    val (monochromeSessionExpires, onMonochromeSessionExpiresChange) = rememberPreference(MonochromeSessionExpiresKey, "")
     val monochromeExpirySec = monochromeSessionExpires.toLongOrNull() ?: 0L
     val monochromeSessionActive = monochromeSession.isNotBlank() &&
         (monochromeExpirySec == 0L || monochromeExpirySec > System.currentTimeMillis() / 1000L)
@@ -93,6 +94,28 @@ fun AudioQualitySourcesScreen(
     val (qobuzAppSecret, onQobuzAppSecretChange) = rememberPreference(QobuzAppSecretKey, "")
     val (qobuzUserAuthToken, onQobuzUserAuthTokenChange) = rememberPreference(QobuzUserAuthTokenKey, "")
     var activeSheet by remember { mutableStateOf<String?>(null) }
+
+    val monochromeBrowserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data
+            val token = data?.getStringExtra(MonochromeSessionBrowserActivity.EXTRA_SESSION_TOKEN).orEmpty()
+            val expires = data?.getLongExtra(MonochromeSessionBrowserActivity.EXTRA_SESSION_EXPIRES, 0L) ?: 0L
+            if (token.isNotBlank()) {
+                onMonochromeSessionChange(token)
+                onMonochromeSessionExpiresChange(if (expires > 0L) expires.toString() else "")
+                val remSec = (expires - (System.currentTimeMillis() / 1000L)).coerceAtLeast(0L)
+                val h = remSec / 3600L
+                val m = (remSec % 3600L) / 60L
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.monochrome_session_synced_toast, h, m),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let {
@@ -249,6 +272,12 @@ fun AudioQualitySourcesScreen(
                 serversRaw = monochromeServers,
                 onServersRawChange = onMonochromeServersChange,
                 sessionState = MonochromeSessionUiState(monochromeSessionActive, monochromeExpirySec),
+                onOpenSessionBrowser = {
+                    val intent = Intent(context, MonochromeSessionBrowserActivity::class.java).apply {
+                        putExtra(MonochromeSessionBrowserActivity.EXTRA_PREV_EXPIRES_SEC, monochromeExpirySec)
+                    }
+                    monochromeBrowserLauncher.launch(intent)
+                },
             ) { activeSheet = null }
             "qbdlx" -> QobuzConfigSheet(
                 enabled = enableQobuz,

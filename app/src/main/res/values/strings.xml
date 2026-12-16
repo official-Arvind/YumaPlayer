@@ -2221,7 +2221,13 @@
     <string name="server_status_unreachable">Unreachable</string>
     <string name="monochrome_session_title">FLAC session</string>
     <string name="monochrome_session_active_remaining">Active · %1$dh %2$dm left</string>
-    <string name="monochrome_session_inactive_desc">No active session</string>
+    <string name="monochrome_session_inactive_desc">No active session · Open browser to grab</string>
+    <string name="monochrome_session_open">Open</string>
+    <string name="monochrome_session_refresh">Refresh</string>
+    <string name="monochrome_session_synced_toast">Monochrome FLAC session synced (%1$dh %2$dm left)</string>
+    <string name="monochrome_browser_title">Monochrome Session</string>
+    <string name="monochrome_browser_hint">Play any track or wait a few seconds — session will be captured automatically.</string>
+    <string name="monochrome_browser_use_current">Use current</string>
     <string name="monochrome_builtin_server">Built-in server</string>
     <string name="monochrome_builtin_server_host">tracks.monochrome.st</string>
     <string name="monochrome_custom_relays">Custom relay servers</string>
