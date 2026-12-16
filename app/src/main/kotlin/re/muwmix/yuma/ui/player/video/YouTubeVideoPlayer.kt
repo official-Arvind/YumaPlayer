@@ -6,6 +6,7 @@
 package re.muwmix.yuma.ui.player.video
 
 import android.graphics.Outline
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,7 +74,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
@@ -85,8 +89,9 @@ import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
 import timber.log.Timber
 import kotlin.math.abs
 
-private const val VIDEO_SYNC_DRIFT_MS = 250L
-private const val VIDEO_SYNC_POLL_MS = 400L
+private const val VIDEO_SYNC_DRIFT_MS = 1200L
+private const val VIDEO_SYNC_POLL_MS = 1000L
+private const val VIDEO_SEEK_COOLDOWN_MS = 2500L
 private const val DEFAULT_VIDEO_ASPECT_RATIO = 16f / 9f
 
 @OptIn(UnstableApi::class)
@@ -112,6 +117,7 @@ fun YouTubeVideoPlayer(
 
     val activeStream = videoModeState as? VideoModeState.Active
     var hasFirstFrame by remember(activeStream?.streamUrl) { mutableStateOf(false) }
+    var videoPlaybackState by remember(activeStream?.streamUrl) { mutableIntStateOf(Player.STATE_IDLE) }
     var videoAspectRatio by remember(activeStream?.streamUrl) {
         mutableStateOf(
             activeStream?.let {
@@ -136,6 +142,13 @@ fun YouTubeVideoPlayer(
                 override fun onRenderedFirstFrame() {
                     hasFirstFrame = true
                     playbackError = null
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    videoPlaybackState = playbackState
+                    if (playbackState == Player.STATE_READY) {
+                        playbackError = null
+                    }
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -185,8 +198,17 @@ fun YouTubeVideoPlayer(
             return@LaunchedEffect
         }
         hasFirstFrame = false
+        videoPlaybackState = Player.STATE_BUFFERING
         playbackError = null
-        videoPlayer.setMediaItem(MediaItem.fromUri(url))
+        val httpFactory =
+            DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .apply {
+                    val ua = activeStream.clientUserAgent
+                    if (ua.isNotBlank()) setUserAgent(ua)
+                }
+        val mediaSource = DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(url))
+        videoPlayer.setMediaSource(mediaSource)
         videoPlayer.prepare()
         val masterPos = playbackProgress.value.coerceAtLeast(0L)
         if (masterPos > 0L) videoPlayer.seekTo(masterPos)
@@ -199,11 +221,19 @@ fun YouTubeVideoPlayer(
             videoPlayer.pause()
             return@LaunchedEffect
         }
+        var lastSeekAtMs = 0L
         while (true) {
             val masterPos = playbackProgress.value.coerceAtLeast(0L)
             val videoPos = videoPlayer.currentPosition.coerceAtLeast(0L)
-            if (videoPlayer.playbackState == Player.STATE_READY && abs(videoPos - masterPos) > VIDEO_SYNC_DRIFT_MS) {
+            val nowMs = SystemClock.elapsedRealtime()
+            if (
+                isPlaying &&
+                videoPlayer.playbackState == Player.STATE_READY &&
+                abs(videoPos - masterPos) > VIDEO_SYNC_DRIFT_MS &&
+                (nowMs - lastSeekAtMs) >= VIDEO_SEEK_COOLDOWN_MS
+            ) {
                 videoPlayer.seekTo(masterPos)
+                lastSeekAtMs = nowMs
             }
             if (videoPlayer.playWhenReady != isPlaying) {
                 videoPlayer.playWhenReady = isPlaying
@@ -221,9 +251,10 @@ fun YouTubeVideoPlayer(
             VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
             VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         }
+    val isVideoReady = activeStream != null && (hasFirstFrame || videoPlaybackState == Player.STATE_READY)
     val videoAlpha by animateFloatAsState(
-        targetValue = if (hasFirstFrame && activeStream != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 150),
+        targetValue = if (isVideoReady) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
         label = "musicVideoFade",
     )
     val shape = RoundedCornerShape(cornerRadius)
@@ -235,15 +266,6 @@ fun YouTubeVideoPlayer(
                 .background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
-        if (videoAlpha < 1f && !coverUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = coverUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
         if (activeStream != null) {
             Box(
                 modifier =
@@ -289,13 +311,24 @@ fun YouTubeVideoPlayer(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .clip(shape)
-                            .alpha(videoAlpha),
+                            .clip(shape),
                 )
             }
         }
 
-        if (videoModeState is VideoModeState.Resolving || (activeStream != null && !hasFirstFrame && playbackError == null)) {
+        if (videoAlpha < 1f && !coverUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = coverUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .alpha(1f - videoAlpha),
+            )
+        }
+
+        if (videoModeState is VideoModeState.Resolving || (activeStream != null && !isVideoReady && playbackError == null)) {
             Box(
                 modifier =
                     Modifier
@@ -372,7 +405,7 @@ fun YouTubeVideoPlayer(
             }
         }
 
-        if (activeStream != null && hasFirstFrame) {
+        if (isVideoReady) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = Color.Black.copy(alpha = 0.55f),
