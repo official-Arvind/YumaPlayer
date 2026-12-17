@@ -365,7 +365,12 @@ class MusicService :
         ).also { ctrl ->
             scope.launch {
                 currentMediaMetadata.collect { meta ->
-                    ctrl.onTrackChanged(meta?.id)
+                    ctrl.onTrackChanged(
+                        newSongId = meta?.id,
+                        title = meta?.title.orEmpty(),
+                        artists = meta?.artists?.map { it.name }.orEmpty(),
+                        durationSec = meta?.duration?.takeIf { it > 0 },
+                    )
                 }
             }
         }

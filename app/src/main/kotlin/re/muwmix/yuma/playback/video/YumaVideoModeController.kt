@@ -90,9 +90,28 @@ internal class YumaVideoModeController(
         return activeTargetVideoId
     }
 
-    fun onTrackChanged(newSongId: String?) {
+    fun isActiveTargetVideoId(videoId: String): Boolean =
+        _isVideoModeEnabled.value && activeTargetVideoId == videoId
+
+    fun onTrackChanged(
+        newSongId: String?,
+        title: String = "",
+        artists: List<String> = emptyList(),
+        durationSec: Int? = null,
+    ) {
         if (newSongId == activeSourceSongId) return
-        clearState(reloadAudio = false)
+        val keepVideoMode = _isVideoModeEnabled.value
+        if (keepVideoMode && !newSongId.isNullOrBlank() && !newSongId.startsWith("local:")) {
+            setVideoMode(
+                enabled = true,
+                sourceSongId = newSongId,
+                title = title,
+                artists = artists,
+                durationSec = durationSec,
+            )
+        } else {
+            clearState(reloadAudio = false)
+        }
     }
 
     fun setVideoMode(
