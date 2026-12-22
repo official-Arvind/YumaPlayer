@@ -28,6 +28,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
@@ -91,7 +92,9 @@ import re.muwmix.yuma.utils.isLowDataModeActive
 import re.muwmix.yuma.utils.retryWithoutPlaybackLoginContext
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import timber.log.Timber
+import java.io.FileOutputStream
 import java.io.IOException
 import java.time.LocalDateTime
 import java.util.concurrent.CompletableFuture
@@ -365,6 +368,7 @@ class DownloadUtil
                     object : DownloadManager.Listener {
                         override fun onInitialized(downloadManager: DownloadManager) {
                             updateNextDownloadPreload(downloadManager)
+                            scheduleLosslessUpgradePass()
                         }
 
                         override fun onDownloadChanged(
@@ -772,6 +776,76 @@ class DownloadUtil
         }
 
         private suspend fun isLosslessDownloadEnabled(): Boolean = context.isLosslessEnabled()
+
+        private val upgradeAttemptedIds = ConcurrentHashMap.newKeySet<String>()
+        @Volatile
+        private var upgradeJob: Job? = null
+
+        fun scheduleLosslessUpgradePass() {
+            if (upgradeJob?.isActive == true) return
+            upgradeJob =
+                downloadScope.launch(Dispatchers.IO) {
+                    delay(8_000L)
+                    if (!isLosslessDownloadEnabled() || context.isLowDataModeActive()) return@launch
+                    val ids = completedDownloadIds.value.toList()
+                    for (downloadId in ids) {
+                        if (!isLosslessDownloadEnabled() || context.isLowDataModeActive()) break
+                        if (!upgradeAttemptedIds.add(downloadId)) continue
+                        if (activePlayingMediaId == downloadId) continue
+                        if (validateLegacyCacheKey(downloadCache, downloadId, PlaybackSource.FLAC)) continue
+                        runCatching {
+                            val youtubeId =
+                                if (SpotifyPlaceholders.isPlaceholder(downloadId)) {
+                                    SpotifyPlaceholders.resolve(downloadId, database, force = false)?.id ?: return@runCatching
+                                } else {
+                                    downloadId
+                                }
+                            val flacStream = resolveFlacForDownload(downloadId, youtubeId) ?: return@runCatching
+                            if (flacStream.url.isBlank()) return@runCatching
+                            val req = Request.Builder().url(flacStream.url).build()
+                            mediaOkHttpClient.newCall(req).execute().use { resp ->
+                                if (!resp.isSuccessful) return@use
+                                val body = resp.body ?: return@use
+                                val contentLen = body.contentLength()
+                                val tmpFile = downloadCache.startFile(downloadId, 0L, if (contentLen > 0L) contentLen else C.LENGTH_UNSET.toLong())
+                                var written = 0L
+                                val ok =
+                                    runCatching {
+                                        FileOutputStream(tmpFile).use { out ->
+                                            body.byteStream().use { input ->
+                                                val buf = ByteArray(64 * 1024)
+                                                while (true) {
+                                                    val r = input.read(buf)
+                                                    if (r <= 0) break
+                                                    out.write(buf, 0, r)
+                                                    written += r
+                                                }
+                                            }
+                                        }
+                                        written > 0L
+                                    }.getOrDefault(false)
+                                if (ok && written > 0L) {
+                                    val mutations = ContentMetadataMutations().apply {
+                                        ContentMetadataMutations.setContentLength(this, written)
+                                    }
+                                    downloadCache.applyContentMetadataMutations(downloadId, mutations)
+                                    downloadCache.commitFile(tmpFile, written)
+                                    persistFlacDownloadMetadata(downloadId, flacStream)
+                                    playerCacheEvictionKeys(downloadId).forEach { key ->
+                                        runCatching { playerCache.removeResource(key) }
+                                    }
+                                    Timber.tag(TAG).i("Auto-upgraded download %s to FLAC (%d bytes)", downloadId, written)
+                                } else {
+                                    runCatching { tmpFile.delete() }
+                                }
+                            }
+                        }.onFailure {
+                            Timber.tag(TAG).w(it, "Lossless auto-upgrade failed for %s", downloadId)
+                        }
+                        delay(1_500L)
+                    }
+                }
+        }
 
         private suspend fun resolveFlacForDownload(
             mediaId: String,

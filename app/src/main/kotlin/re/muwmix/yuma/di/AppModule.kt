@@ -25,12 +25,16 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import re.muwmix.yuma.constants.MaxCanvasCacheSizeKey
 import re.muwmix.yuma.constants.MaxSongCacheSizeKey
+import re.muwmix.yuma.constants.PlaybackSource
 import re.muwmix.yuma.data.repository.UpdateRepositoryImpl
 import re.muwmix.yuma.db.InternalDatabase
 import re.muwmix.yuma.db.MusicDatabase
 import re.muwmix.yuma.domain.repository.UpdateRepository
 import re.muwmix.yuma.storage.StorageFolderKind
 import re.muwmix.yuma.playback.engine.extractMediaIdFromCacheKey
+import re.muwmix.yuma.playback.engine.flacCacheKey
+import re.muwmix.yuma.playback.engine.flacStreamCacheKey
+import re.muwmix.yuma.playback.engine.validateLegacyCacheKey
 import re.muwmix.yuma.storage.DirectFileAudioCache
 import re.muwmix.yuma.storage.StorageLocationRepository
 import re.muwmix.yuma.ui.player.CanvasArtworkPlaybackCache
@@ -190,30 +194,25 @@ object AppModule {
     @PlayerCache
     fun providePlayerCache(
         @ApplicationContext context: Context,
-        databaseProvider: DatabaseProvider,
         database: MusicDatabase,
+        @DownloadCache downloadCache: Cache,
     ): Cache =
         LazyCache {
             val cacheSize = context.dataStore.get(MaxSongCacheSizeKey, 1024)
             val maxBytes = if (cacheSize == -1) -1L else cacheSizeMegabytesToBytes(cacheSize)
-            val evictor =
-                when (cacheSize) {
-                    -1 -> NoOpCacheEvictor()
-                    else -> LeastRecentlyUsedCacheEvictor(maxBytes)
-                }
-            val legacy =
-                SimpleCache(
-                    StorageLocationRepository.cacheDirectory(context, StorageFolderKind.SONG_CACHE),
-                    evictor,
-                    databaseProvider,
-                )
             DirectFileAudioCache(
                 context = context,
                 directoryProvider = { DirectFileAudioCache.resolveCacheDirectory(context) },
                 fileNameResolver = { key -> resolveSongDisplayName(database, key) },
                 maxBytes = maxBytes,
-                legacyCache = legacy,
+                legacyCache = null,
                 scanMediaStore = false,
+                skipWriteCheck = { key ->
+                    val mediaId = extractMediaIdFromCacheKey(key)
+                    validateLegacyCacheKey(downloadCache, mediaId, PlaybackSource.FLAC) ||
+                        validateLegacyCacheKey(downloadCache, flacStreamCacheKey(mediaId), PlaybackSource.FLAC) ||
+                        validateLegacyCacheKey(downloadCache, flacCacheKey(mediaId), PlaybackSource.FLAC)
+                },
             )
         }
 
@@ -222,22 +221,15 @@ object AppModule {
     @DownloadCache
     fun provideDownloadCache(
         @ApplicationContext context: Context,
-        databaseProvider: DatabaseProvider,
         database: MusicDatabase,
     ): Cache =
         LazyCache {
-            val legacy =
-                SimpleCache(
-                    StorageLocationRepository.cacheDirectory(context, StorageFolderKind.DOWNLOADS),
-                    NoOpCacheEvictor(),
-                    databaseProvider,
-                )
             DirectFileAudioCache(
                 context = context,
                 directoryProvider = { DirectFileAudioCache.resolveDownloadDirectory(context) },
                 fileNameResolver = { key -> resolveSongDisplayName(database, key) },
                 maxBytes = -1L,
-                legacyCache = legacy,
+                legacyCache = null,
                 scanMediaStore = true,
             )
         }

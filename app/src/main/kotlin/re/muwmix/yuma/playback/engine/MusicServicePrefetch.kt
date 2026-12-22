@@ -23,7 +23,7 @@ internal fun MusicService.getOrCreateStreamPrefetcher(): StreamPrefetcher {
     streamPrefetcher?.let { return it }
     val prefetcher = StreamPrefetcher(
         cacheSpec = PrefetchCacheSpec(
-            downloadCache = downloadCache,
+            downloadCache = playerCache,
             extractorPlaybackUrlCache = extractorPlaybackUrlCache,
             losslessUrlCache = losslessUrlCache,
             remotePlaybackTrackingUrlCache = remotePlaybackTrackingUrlCache,

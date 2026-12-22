@@ -46,6 +46,7 @@ class DirectFileAudioCache(
     private val maxBytes: Long = -1L,
     private val legacyCache: Cache? = null,
     private val scanMediaStore: Boolean = true,
+    private val skipWriteCheck: ((cacheKey: String) -> Boolean)? = null,
 ) : Cache {
     private data class PendingWrite(
         val key: String,
@@ -349,6 +350,11 @@ class DirectFileAudioCache(
                 runCatching { file.delete() }
                 return
             }
+            if (skipWriteCheck?.invoke(pending.key) == true) {
+                runCatching { file.delete() }
+                removeResourceLocked(pending.key)
+                return
+            }
             val actualLength = file.length()
             val now = System.currentTimeMillis()
             val entry = entries.getOrPut(pending.key) { KeyEntry(key = pending.key) }
@@ -368,6 +374,9 @@ class DirectFileAudioCache(
                 currentBytes += actualLength
                 fileToScan = finalFile
                 notifySpanAddedLocked(newSpan)
+                if (ext.equals("flac", ignoreCase = true)) {
+                    evictLowerQualitySiblingsLocked(pending.key)
+                }
             } else {
                 val partialDir = File(pending.targetDir, PARTIAL_DIR_NAME).apply { mkdirs() }
                 val safeKey = sanitizeFileName(pending.key).take(80)
@@ -514,19 +523,32 @@ class DirectFileAudioCache(
 
     override fun removeResource(key: String) {
         synchronized(lock) {
-            val entry = entries.remove(key)
-            if (entry != null) {
-                val spansCopy = entry.spans.toList()
-                spansCopy.forEach { span ->
-                    currentBytes = (currentBytes - span.length).coerceAtLeast(0L)
-                    runCatching { span.file?.delete() }
-                    notifySpanRemovedLocked(span)
-                }
-                entry.spans.clear()
-                persistIndexLocked()
-            }
+            removeResourceLocked(key)
         }
         runCatching { legacyCache?.removeResource(key) }
+    }
+
+    private fun removeResourceLocked(key: String) {
+        val entry = entries.remove(key) ?: return
+        val spansCopy = entry.spans.toList()
+        spansCopy.forEach { span ->
+            currentBytes = (currentBytes - span.length).coerceAtLeast(0L)
+            runCatching { span.file?.delete() }
+            notifySpanRemovedLocked(span)
+        }
+        entry.spans.clear()
+        persistIndexLocked()
+    }
+
+    private fun evictLowerQualitySiblingsLocked(committedKey: String) {
+        val mediaId = extractMediaIdFromCacheKey(committedKey)
+        val siblingKeys =
+            entries.keys.filter { otherKey ->
+                otherKey != committedKey &&
+                    extractMediaIdFromCacheKey(otherKey) == mediaId &&
+                    entries[otherKey]?.spans?.none { it.file?.extension.equals("flac", ignoreCase = true) } == true
+            }
+        siblingKeys.forEach { removeResourceLocked(it) }
     }
 
     override fun isCached(
