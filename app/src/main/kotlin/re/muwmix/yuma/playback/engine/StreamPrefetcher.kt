@@ -273,7 +273,7 @@ internal class StreamPrefetcher(
                     if (requestHeaders.isNotEmpty()) setHttpRequestHeaders(requestHeaders)
                 }.build()
                 val cacheDataSource = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(OkHttpDataSource.Factory(downloadClient))
-                    .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(cache).setBufferSize(256 * 1024))
+                    .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(cache).setBufferSize(256 * 1024).setFragmentSize(C.LENGTH_UNSET.toLong()))
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource()
 
                 val writer = CacheWriter(cacheDataSource, dataSpec, ByteArray(128 * 1024), null).also { activeCacheWriter = it }

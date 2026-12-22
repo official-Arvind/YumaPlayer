@@ -30,6 +30,8 @@ import re.muwmix.yuma.db.InternalDatabase
 import re.muwmix.yuma.db.MusicDatabase
 import re.muwmix.yuma.domain.repository.UpdateRepository
 import re.muwmix.yuma.storage.StorageFolderKind
+import re.muwmix.yuma.playback.engine.extractMediaIdFromCacheKey
+import re.muwmix.yuma.storage.DirectFileAudioCache
 import re.muwmix.yuma.storage.StorageLocationRepository
 import re.muwmix.yuma.ui.player.CanvasArtworkPlaybackCache
 import re.muwmix.yuma.utils.dataStore
@@ -57,15 +59,15 @@ annotation class CanvasCache
 annotation class QobuzHttpClient
 
 private class LazyCache(
-    private val create: () -> SimpleCache,
+    private val create: () -> Cache,
 ) : Cache {
     private val lock = Any()
 
-    @Volatile private var cache: SimpleCache? = null
+    @Volatile private var cache: Cache? = null
 
-    private fun delegateLocked(): SimpleCache = cache ?: create().also { cache = it }
+    private fun delegateLocked(): Cache = cache ?: create().also { cache = it }
 
-    private inline fun <T> withDelegate(block: (SimpleCache) -> T): T =
+    private inline fun <T> withDelegate(block: (Cache) -> T): T =
         synchronized(lock) {
             block(delegateLocked())
         }
@@ -171,24 +173,47 @@ object AppModule {
         @ApplicationContext context: Context,
     ): DatabaseProvider = StandaloneDatabaseProvider(context)
 
+    private fun resolveSongDisplayName(
+        database: MusicDatabase,
+        cacheKey: String,
+    ): String? {
+        val mediaId = extractMediaIdFromCacheKey(cacheKey)
+        val song = runCatching { database.getSongByIdBlocking(mediaId) }.getOrNull() ?: return null
+        val title = song.song.title.trim()
+        if (title.isBlank()) return null
+        val artist = song.artists.joinToString(", ") { it.name.trim() }.trim()
+        return if (artist.isNotBlank()) "$artist - $title" else title
+    }
+
     @Singleton
     @Provides
     @PlayerCache
     fun providePlayerCache(
         @ApplicationContext context: Context,
         databaseProvider: DatabaseProvider,
+        database: MusicDatabase,
     ): Cache =
         LazyCache {
             val cacheSize = context.dataStore.get(MaxSongCacheSizeKey, 1024)
+            val maxBytes = if (cacheSize == -1) -1L else cacheSizeMegabytesToBytes(cacheSize)
             val evictor =
                 when (cacheSize) {
                     -1 -> NoOpCacheEvictor()
-                    else -> LeastRecentlyUsedCacheEvictor(cacheSizeMegabytesToBytes(cacheSize))
+                    else -> LeastRecentlyUsedCacheEvictor(maxBytes)
                 }
-            SimpleCache(
-                StorageLocationRepository.cacheDirectory(context, StorageFolderKind.SONG_CACHE),
-                evictor,
-                databaseProvider,
+            val legacy =
+                SimpleCache(
+                    StorageLocationRepository.cacheDirectory(context, StorageFolderKind.SONG_CACHE),
+                    evictor,
+                    databaseProvider,
+                )
+            DirectFileAudioCache(
+                context = context,
+                directoryProvider = { DirectFileAudioCache.resolveCacheDirectory(context) },
+                fileNameResolver = { key -> resolveSongDisplayName(database, key) },
+                maxBytes = maxBytes,
+                legacyCache = legacy,
+                scanMediaStore = false,
             )
         }
 
@@ -198,12 +223,22 @@ object AppModule {
     fun provideDownloadCache(
         @ApplicationContext context: Context,
         databaseProvider: DatabaseProvider,
+        database: MusicDatabase,
     ): Cache =
         LazyCache {
-            SimpleCache(
-                StorageLocationRepository.cacheDirectory(context, StorageFolderKind.DOWNLOADS),
-                NoOpCacheEvictor(),
-                databaseProvider,
+            val legacy =
+                SimpleCache(
+                    StorageLocationRepository.cacheDirectory(context, StorageFolderKind.DOWNLOADS),
+                    NoOpCacheEvictor(),
+                    databaseProvider,
+                )
+            DirectFileAudioCache(
+                context = context,
+                directoryProvider = { DirectFileAudioCache.resolveDownloadDirectory(context) },
+                fileNameResolver = { key -> resolveSongDisplayName(database, key) },
+                maxBytes = -1L,
+                legacyCache = legacy,
+                scanMediaStore = true,
             )
         }
 

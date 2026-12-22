@@ -9,11 +9,13 @@ import re.muwmix.yuma.playback.service.resolvePlaybackDataSpec
 
 import android.media.MediaCodecList
 import android.net.Uri
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -42,6 +44,13 @@ internal fun MusicService.createPlayerCacheDataSourceFactory(cacheWriteEnabled: 
         .apply {
             if (!cacheWriteEnabled) {
                 setCacheWriteDataSinkFactory(null)
+            } else {
+                setCacheWriteDataSinkFactory(
+                    CacheDataSink
+                        .Factory()
+                        .setCache(playerCache)
+                        .setFragmentSize(C.LENGTH_UNSET.toLong()),
+                )
             }
         }.setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
 
