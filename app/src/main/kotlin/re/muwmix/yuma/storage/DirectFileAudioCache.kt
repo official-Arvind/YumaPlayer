@@ -14,7 +14,6 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
-import androidx.media3.datasource.cache.DefaultContentMetadata
 import org.json.JSONArray
 import org.json.JSONObject
 import re.muwmix.yuma.constants.DownloadLocationUriKey
@@ -27,7 +26,6 @@ import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.IOException
 import java.util.NavigableSet
 import java.util.TreeSet
 import java.util.concurrent.atomic.AtomicLong
@@ -58,9 +56,68 @@ class DirectFileAudioCache(
     private data class KeyEntry(
         val key: String,
         val spans: TreeSet<CacheSpan> = TreeSet(),
-        var metadata: DefaultContentMetadata = DefaultContentMetadata.EMPTY,
+        var metadata: SimpleContentMetadata = SimpleContentMetadata.EMPTY,
         var lastTouchMs: Long = System.currentTimeMillis(),
     )
+    private class SimpleContentMetadata(
+        private val values: Map<String, Any> = emptyMap(),
+    ) : ContentMetadata {
+        override fun get(
+            name: String,
+            defaultValue: String?,
+        ): String? =
+            when (val v = values[name]) {
+                is String -> v
+                is ByteArray -> String(v, Charsets.UTF_8)
+                else -> defaultValue
+            }
+
+        override fun get(
+            name: String,
+            defaultValue: ByteArray?,
+        ): ByteArray? =
+            when (val v = values[name]) {
+                is ByteArray -> v.copyOf()
+                is String -> v.toByteArray(Charsets.UTF_8)
+                else -> defaultValue
+            }
+
+        override fun get(
+            name: String,
+            defaultValue: Long,
+        ): Long =
+            when (val v = values[name]) {
+                is Long -> v
+                is Number -> v.toLong()
+                is ByteArray ->
+                    if (v.size == 8) {
+                        java.nio.ByteBuffer.wrap(v).long
+                    } else {
+                        defaultValue
+                    }
+                else -> defaultValue
+            }
+
+        override fun contains(name: String): Boolean = values.containsKey(name)
+
+        fun applyMutations(mutations: ContentMetadataMutations): SimpleContentMetadata {
+            val next = HashMap<String, Any>(values)
+            mutations.removedValues.forEach { next.remove(it) }
+            mutations.editedValues.forEach { (k, v) -> next[k] = v }
+            return SimpleContentMetadata(next)
+        }
+
+        fun withContentLength(length: Long): SimpleContentMetadata {
+            val next = HashMap<String, Any>(values)
+            next[ContentMetadata.KEY_CONTENT_LENGTH] = length
+            return SimpleContentMetadata(next)
+        }
+
+        companion object {
+            val EMPTY = SimpleContentMetadata()
+        }
+    }
+
 
     private val lock = Object()
     private val entries = HashMap<String, KeyEntry>()
@@ -209,14 +266,15 @@ class DirectFileAudioCache(
         }
 
         // 3. Check legacy cache (read-only) when not in direct cache
-        if (entries[key] == null && legacyCache != null) {
-            val legacySpan = runCatching { legacyCache.startReadWriteNonBlocking(key, position, length) }.getOrNull()
+        val legacy = legacyCache
+        if (entries[key] == null && legacy != null) {
+            val legacySpan = runCatching { legacy.startReadWriteNonBlocking(key, position, length) }.getOrNull()
             if (legacySpan != null) {
                 if (legacySpan.isCached) {
                     return legacySpan
                 } else {
                     // Never write new .exo files into legacyCache
-                    runCatching { legacyCache.releaseHoleSpan(legacySpan) }
+                    runCatching { legacy.releaseHoleSpan(legacySpan) }
                 }
             }
         }
@@ -545,7 +603,7 @@ class DirectFileAudioCache(
     ) {
         synchronized(lock) {
             val entry = entries.getOrPut(key) { KeyEntry(key = key) }
-            entry.metadata = entry.metadata.copyWithMutations(mutations)
+            entry.metadata = entry.metadata.applyMutations(mutations)
             persistIndexLocked()
         }
     }
@@ -561,13 +619,13 @@ class DirectFileAudioCache(
                     val mutations = ContentMetadataMutations().apply {
                         ContentMetadataMutations.setContentLength(this, firstSpan.length)
                     }
-                    entry.metadata = entry.metadata.copyWithMutations(mutations)
+                    entry.metadata = entry.metadata.applyMutations(mutations)
                     return entry.metadata
                 }
                 return entry.metadata
             }
         }
-        return runCatching { legacyCache?.getContentMetadata(key) }.getOrNull() ?: DefaultContentMetadata.EMPTY
+        return runCatching { legacyCache?.getContentMetadata(key) }.getOrNull() ?: SimpleContentMetadata.EMPTY
     }
 
     private fun resolveActiveDirLocked(): File {
@@ -660,10 +718,7 @@ class DirectFileAudioCache(
                 val spansArr = item.optJSONArray("spans") ?: continue
                 val entry = KeyEntry(key = key, lastTouchMs = lastTouch)
                 if (contentLen > 0L) {
-                    val mut = ContentMetadataMutations().apply {
-                        ContentMetadataMutations.setContentLength(this, contentLen)
-                    }
-                    entry.metadata = entry.metadata.copyWithMutations(mut)
+                    entry.metadata = entry.metadata.withContentLength(contentLen)
                 }
                 for (i in 0 until spansArr.length()) {
                     val s = spansArr.optJSONObject(i) ?: continue
