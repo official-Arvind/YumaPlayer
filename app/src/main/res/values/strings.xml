@@ -2638,4 +2638,11 @@
     </plurals>
     <string name="player_mode_canvas">Canvas</string>
     <string name="player_mode_cover">Cover</string>
+
+    <string name="monochrome_session_synced_toast">Monochrome FLAC session synced (%1$dh %2$dm left)</string>
+    <string name="monochrome_session_refresh">Refresh</string>
+    <string name="monochrome_session_open">Open</string>
+    <string name="monochrome_browser_title">Monochrome Session</string>
+    <string name="monochrome_browser_hint">Play any track or wait a few seconds — session will be captured automatically.</string>
+    <string name="monochrome_browser_use_current">Use current</string>
 </resources>

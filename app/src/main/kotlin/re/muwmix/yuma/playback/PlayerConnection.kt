@@ -128,32 +128,18 @@ class PlayerConnection(
             database.lyrics(mediaMetadata?.id)
         }
     val currentPlaybackSource = service.currentPlaybackSourceFlow
-    val actualPlaybackSources = service.actualPlaybackSources
-    val videoModeEnabled = service.videoModeEnabledFlow
-    val videoModeState = service.videoModeStateFlow
-
-    fun setVideoModeEnabled(enabled: Boolean) {
-        service.setVideoModeEnabled(enabled)
-    }
     val currentFormat =
         combine(
             mediaMetadata,
             service.currentPlaybackSourceFlow,
             service.actualPlaybackSources,
-            service.videoModeStateFlow,
-        ) { metadata, selectedSource, actualSources, vmState ->
+        ) { metadata, selectedSource, actualSources ->
             val id = metadata?.id
             if (id == null) {
                 null
             } else {
-                val activeVideo = (vmState as? re.muwmix.yuma.playback.video.VideoModeState.Active)
-                    ?.takeIf { it.sourceSongId == id }
-                if (activeVideo != null) {
-                    activeVideo.targetVideoId to re.muwmix.yuma.constants.PlaybackSource.YT_MUSIC
-                } else {
-                    val effective = actualSources[id] ?: selectedSource
-                    id to effective
-                }
+                val effective = actualSources[id] ?: selectedSource
+                id to effective
             }
         }.distinctUntilChanged().flatMapLatest { target ->
             if (target == null) kotlinx.coroutines.flow.flowOf(null)
