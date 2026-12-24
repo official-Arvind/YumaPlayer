@@ -5,6 +5,9 @@
  */
 
 package re.muwmix.yuma.ui.player.player_0
+import re.muwmix.yuma.LocalIsTvDevice
+
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +57,8 @@ fun rememberPlayerCanvasState(
     artistName: String?,
     suppressCanvas: Boolean = false,
 ): PlayerCanvasState {
-    val (isCanvasEnabled) = rememberPreference(ArchiveTuneCanvasKey, defaultValue = true)
+    val (rawCanvasEnabled) = rememberPreference(ArchiveTuneCanvasKey, defaultValue = true)
+    val isCanvasEnabled = rawCanvasEnabled && !LocalIsTvDevice.current
     val isLowDataModeBlocked = rememberLowDataModeActive()
     val (canvasSourcePreference) = rememberPreference(CanvasSourceKey, defaultValue = CanvasSource.ALL.name)
     val canvasSource = remember(canvasSourcePreference) { CanvasSource.fromPreference(canvasSourcePreference) }

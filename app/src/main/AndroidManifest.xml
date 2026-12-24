@@ -266,6 +266,13 @@
         </service>
 
         <receiver
+            android:name=".playback.DjControlReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="re.muwmix.yuma.action.DJ_COMMAND" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">
             <intent-filter>

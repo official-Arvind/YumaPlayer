@@ -17,6 +17,19 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -185,6 +198,69 @@ fun Modifier.yumaGlassCard(
     topAlpha = topAlpha,
     bottomAlpha = bottomAlpha,
 )
+val LocalIsTvDevice = compositionLocalOf { false }
+
+@Composable
+fun Modifier.yumaTvFocusHighlight(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    cornerRadius: Dp = 14.dp,
+    onMenuAction: (() -> Unit)? = null,
+): Modifier {
+    val isTv = LocalIsTvDevice.current
+    if (!isTv || !enabled) return this
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val focusColor = MaterialTheme.colorScheme.primary
+    val currentOnMenuAction by rememberUpdatedState(onMenuAction)
+    val scale = if (isFocused) 1.025f else 1f
+    val withMenuKey =
+        if (onMenuAction != null) {
+            this.onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp && (event.key == Key.Menu || event.key == Key.Info)) {
+                    currentOnMenuAction?.invoke()
+                    true
+                } else {
+                    false
+                }
+            }
+        } else {
+            this
+        }
+    return withMenuKey
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .drawWithContent {
+            drawContent()
+            if (isFocused) {
+                val radiusPx = cornerRadius.toPx()
+                val cr = CornerRadius(radiusPx, radiusPx)
+                val strokePx = 2.5.dp.toPx()
+                val inset = strokePx / 2f
+                drawRoundRect(
+                    color = focusColor.copy(alpha = 0.14f),
+                    cornerRadius = cr,
+                )
+                drawRoundRect(
+                    color = focusColor,
+                    topLeft = Offset(inset, inset),
+                    size = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
+                    cornerRadius = cr,
+                    style = Stroke(width = strokePx),
+                )
+                val innerInset = strokePx + 0.5.dp.toPx()
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.72f),
+                    topLeft = Offset(innerInset, innerInset),
+                    size = Size((size.width - innerInset * 2f).coerceAtLeast(0f), (size.height - innerInset * 2f).coerceAtLeast(0f)),
+                    cornerRadius = cr,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+        }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.yumaClickable(
@@ -216,9 +292,16 @@ fun Modifier.yumaClickable(
         }
     }
 
+    val tvBase =
+        this.yumaTvFocusHighlight(
+            interactionSource = interactionSource,
+            enabled = enabled,
+            onMenuAction = if (onLongClick != null) resolvedOnLongClick else null,
+        )
+
     if (disableAnimations) {
         return if (onLongClick != null) {
-            this.combinedClickable(
+            tvBase.combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
@@ -227,7 +310,7 @@ fun Modifier.yumaClickable(
                 onLongClick = resolvedOnLongClick,
             )
         } else {
-            this.clickable(
+            tvBase.clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
@@ -236,7 +319,7 @@ fun Modifier.yumaClickable(
         }
     }
 
-    val scaled = this.yumaPressScale(
+    val scaled = tvBase.yumaPressScale(
         interactionSource = interactionSource,
         pressedScale = pressedScale,
         immediatePress = immediatePress,
@@ -285,10 +368,11 @@ fun Modifier.yumaToggleable(
         }
     }
 
+    val tvBase = this.yumaTvFocusHighlight(interactionSource = interactionSource, enabled = enabled)
     val scaled = if (disableAnimations || !enabled) {
-        this
+        tvBase
     } else {
-        this.yumaPressScale(
+        tvBase.yumaPressScale(
             interactionSource = interactionSource,
             pressedScale = pressedScale,
             immediatePress = immediatePress,
@@ -389,8 +473,15 @@ fun Modifier.yumaCombinedClickable(
         }
     }
 
+    val tvBase =
+        this.yumaTvFocusHighlight(
+            interactionSource = interactionSource,
+            enabled = enabled,
+            onMenuAction = hapticOnLongClick,
+        )
+
     if (disableAnimations || !enabled) {
-        return this.combinedClickable(
+        return tvBase.combinedClickable(
             interactionSource = interactionSource,
             indication = null,
             enabled = enabled,
@@ -411,7 +502,7 @@ fun Modifier.yumaCombinedClickable(
         label = "yumaCombinedClickScale",
     )
 
-    return this
+    return tvBase
         .graphicsLayer {
             scaleX = scale
             scaleY = scale

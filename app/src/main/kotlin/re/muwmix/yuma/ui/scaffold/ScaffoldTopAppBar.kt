@@ -58,6 +58,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.delay
 import re.muwmix.yuma.LocalAnimationsDisabled
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.AppBarHeight
 import re.muwmix.yuma.constants.DisableBlurKey

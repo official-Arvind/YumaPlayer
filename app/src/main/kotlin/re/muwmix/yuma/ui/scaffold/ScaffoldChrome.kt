@@ -35,6 +35,7 @@ import re.muwmix.yuma.utils.rememberPreference
 @Composable
 internal fun ScaffoldNavigationRailChrome(
     appState: ScaffoldAppState,
+    onSettingsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     glassState: GlassState? = null,
     disableAnimations: Boolean = LocalAnimationsDisabled.current,
@@ -56,6 +57,7 @@ internal fun ScaffoldNavigationRailChrome(
         searchBarFocusRequester = appState.searchState.searchBarFocusRequester,
         contentAreaFocusRequester = appState.searchState.contentAreaFocusRequester,
         onPrimaryNavigationClick = appState.handlePrimaryNavigationClick,
+        onSettingsClick = onSettingsClick,
         glassState = glassState,
         modifier = modifier,
     )

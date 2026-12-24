@@ -21,6 +21,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
+import re.muwmix.yuma.ui.theme.yumaTvFocusHighlight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -135,8 +144,10 @@ internal fun PlayerProgressSlider(
         }
     }
     var particleFrame by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(lifecycleOwner, isStardust, disableAnimations, isPlaying) {
-        if (!isStardust || disableAnimations || !isPlaying) return@LaunchedEffect
+    val isTvDevice = LocalIsTvDevice.current
+    val sliderInteractionSource = remember { MutableInteractionSource() }
+    LaunchedEffect(lifecycleOwner, isStardust, disableAnimations, isPlaying, isTvDevice) {
+        if (!isStardust || disableAnimations || !isPlaying || isTvDevice) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastNanos = 0L
             while (isActive) {
@@ -192,6 +203,35 @@ internal fun PlayerProgressSlider(
             .then(
                 if (enabled) {
                     Modifier
+                        .yumaTvFocusHighlight(
+                            interactionSource = sliderInteractionSource,
+                            enabled = true,
+                            cornerRadius = 10.dp,
+                        )
+                        .focusable(enabled = true, interactionSource = sliderInteractionSource)
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val stepMs = 10_000f
+                            when (keyEvent.key) {
+                                Key.DirectionLeft -> {
+                                    val range = currentValueRange
+                                    val nextVal = (value - stepMs).coerceIn(range)
+                                    currentOnValueChangeStarted()
+                                    currentOnValueChange(nextVal)
+                                    currentOnValueChangeFinished()
+                                    true
+                                }
+                                Key.DirectionRight -> {
+                                    val range = currentValueRange
+                                    val nextVal = (value + stepMs).coerceIn(range)
+                                    currentOnValueChangeStarted()
+                                    currentOnValueChange(nextVal)
+                                    currentOnValueChangeFinished()
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onPress = {

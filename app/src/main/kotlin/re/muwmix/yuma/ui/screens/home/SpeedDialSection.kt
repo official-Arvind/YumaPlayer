@@ -35,7 +35,6 @@ import re.muwmix.yuma.ui.component.horizontalFadingEdge
 import re.muwmix.yuma.ui.theme.LocalYumaColors
 import re.muwmix.yuma.ui.theme.yumaClickable
 import re.muwmix.yuma.ui.theme.yumaGlassCard
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
@@ -463,8 +462,7 @@ fun SpeedDialSection(
                                                                 }
                                                             },
                                                         )
-                                                        .clip(MaterialTheme.shapes.large)
-                                                        .focusable(),
+                                                        .clip(MaterialTheme.shapes.large),
                                             ) {
                                                 SpeedDialGridItem(
                                                     item = ytItem,
