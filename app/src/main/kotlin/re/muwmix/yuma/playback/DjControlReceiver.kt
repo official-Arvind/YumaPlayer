@@ -10,15 +10,22 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata as Media3Metadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import re.muwmix.yuma.MainActivity
 import re.muwmix.yuma.constants.AutoPlayVideoModeKey
@@ -32,21 +39,32 @@ import re.muwmix.yuma.utils.dataStore
 import java.io.File
 
 /**
- * ADB / External DJ Remote Control API for YumaPlayer.
+ * Full ADB / External DJ & App Configuration API for YumaPlayer (Phone & Android TV).
  *
- * Example ADB usage (works on both Phone and Android TV):
- *   adb shell am broadcast -a re.muwmix.yuma.action.DJ_COMMAND \
- *     -n re.muwmix.yumaplayer/re.muwmix.yuma.playback.DjControlReceiver \
- *     --es cmd play_id --es id tNc2coVC2aw --es mode audio
+ * Invoke directly via:
+ *   am start-foreground-service -n re.muwmix.yumaplayer/re.muwmix.yuma.playback.MusicService \
+ *     -a re.muwmix.yuma.action.DJ_COMMAND --es cmd <command> [extras...]
  *
- * Supported `cmd` values:
- *   play_id     (--es id <videoId> [--es mode audio|video] [--ez fullscreen true|false])
+ * Commands:
+ *   play_id     (--es id <videoId> [--es mode audio|video] [--ez fullscreen true|false] [--ez open_ui true|false])
  *   play_queue  (--es ids "id1,id2,..." [--ei index 0] [--es mode audio|video] [--ez fullscreen true|false])
- *   play_query  (--es query "<search text>" [--es mode audio|video] [--ez fullscreen true|false])
- *   play_file   (--es path "/storage/emulated/0/..." [--es title "<optional>"])
- *   set_mode    (--es mode audio|video [--ez fullscreen true|false])
- *   play | pause | toggle | next | prev | stop | like | status
+ *   play_next   (--es id <videoId> | --es ids "id1,id2,...")
+ *   add_queue   (--es id <videoId> | --es ids "id1,id2,...")
+ *   play_query  (--es query "<text>" [--es mode audio|video] [--ez fullscreen true|false])
+ *   play_file   (--es path "/storage/emulated/0/..." [--es title "<opt>"])
+ *   skip_to     (--ei index <0-based>)
+ *   clear_queue | start_radio | play | pause | toggle | next | prev | stop | like
  *   seek        (--el position_ms <ms>)
+ *   shuffle     (--ez enabled true|false)
+ *   repeat      (--es mode off|one|all)
+ *   set_volume  (--ef level 0.0..1.0 | --ei percent 0..100)
+ *   set_speed   (--ef speed 0.5..2.0 [--ef pitch 0.5..2.0])
+ *   sleep_timer (--ei minutes <N>; 0 cancels, -1 = end of song)
+ *   set_mode    (--es mode audio|video [--ez fullscreen true|false] [--ez open_ui true|false])
+ *   set_pref    (--es key "<prefKey>" --es type bool|int|float|long|string --es value "<val>")
+ *   get_prefs   (writes dj_prefs.json)
+ *   get_queue   (writes dj_queue.json)
+ *   status      (writes dj_status.json)
  */
 class DjControlReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -66,6 +84,8 @@ class DjControlReceiver : BroadcastReceiver() {
         const val TAG = "YumaDjApi"
         const val ACTION_DJ_COMMAND = "re.muwmix.yuma.action.DJ_COMMAND"
         const val STATUS_FILE_NAME = "dj_status.json"
+        const val PREFS_FILE_NAME = "dj_prefs.json"
+        const val QUEUE_FILE_NAME = "dj_queue.json"
     }
 }
 
@@ -92,44 +112,38 @@ internal fun MusicService.handleDjCommand(intent: Intent) {
         }
 
         "play_queue" -> {
-            val rawIds = intent.getStringExtra("ids")?.trim().orEmpty()
-            val ids = rawIds.split(",").map { it.trim() }.filter { it.isNotBlank() }
+            val ids = parseDjIds(intent)
             val startIndex = intent.getIntExtra("index", 0).coerceIn(0, (ids.size - 1).coerceAtLeast(0))
             if (ids.isNotEmpty()) {
-                val firstId = ids[startIndex]
-                applyDjPlaybackMode(mode = mode, songId = firstId, fullscreen = fullscreen, openUi = openUi)
+                applyDjPlaybackMode(mode = mode, songId = ids[startIndex], fullscreen = fullscreen, openUi = openUi)
                 scope.launch {
-                    val items = withContext(Dispatchers.IO) {
-                        ids.map { vid ->
-                            val dbSong = runCatching { database.song(vid).first() }.getOrNull()
-                            val title = dbSong?.song?.title ?: vid
-                            val artistNames = dbSong?.artists?.joinToString(", ") { it.name }.orEmpty()
-                            val meta = MediaMetadata(
-                                id = vid,
-                                title = title,
-                                artists = dbSong?.artists?.map { MediaMetadata.Artist(it.id, it.name) } ?: emptyList(),
-                                duration = dbSong?.song?.duration ?: -1,
-                                thumbnailUrl = dbSong?.song?.thumbnailUrl,
-                            )
-                            MediaItem.Builder()
-                                .setMediaId(vid)
-                                .setUri(vid)
-                                .setTag(meta)
-                                .setMediaMetadata(
-                                    Media3Metadata.Builder()
-                                        .setTitle(title)
-                                        .setArtist(artistNames)
-                                        .setIsPlayable(true)
-                                        .setMediaType(Media3Metadata.MEDIA_TYPE_MUSIC)
-                                        .build()
-                                )
-                                .build()
-                        }
-                    }
+                    val items = buildDjMediaItems(ids)
                     playQueue(
                         ListQueue(title = "DJ Vee Queue", items = items, startIndex = startIndex),
                         playWhenReady = true,
                     )
+                    writeDjStatusSnapshot()
+                }
+                return
+            }
+        }
+
+        "play_next" -> {
+            val ids = parseDjIds(intent)
+            if (ids.isNotEmpty()) {
+                scope.launch {
+                    playNext(buildDjMediaItems(ids))
+                    writeDjStatusSnapshot()
+                }
+                return
+            }
+        }
+
+        "add_queue" -> {
+            val ids = parseDjIds(intent)
+            if (ids.isNotEmpty()) {
+                scope.launch {
+                    addToQueue(buildDjMediaItems(ids))
                     writeDjStatusSnapshot()
                 }
                 return
@@ -173,6 +187,19 @@ internal fun MusicService.handleDjCommand(intent: Intent) {
             }
         }
 
+        "skip_to" -> {
+            val idx = intent.getIntExtra("index", -1)
+            if (idx in 0 until player.mediaItemCount) {
+                player.seekToDefaultPosition(idx)
+                player.prepare()
+                player.play()
+            }
+        }
+
+        "clear_queue" -> clearQueue()
+
+        "start_radio" -> startRadioSeamlessly()
+
         "set_mode" -> {
             val currentId = currentMediaMetadata.value?.id ?: player.currentMediaItem?.mediaId
             applyDjPlaybackMode(mode = mode, songId = currentId, fullscreen = fullscreen, openUi = openUi)
@@ -215,6 +242,108 @@ internal fun MusicService.handleDjCommand(intent: Intent) {
             if (pos >= 0L) player.seekTo(pos)
         }
 
+        "shuffle" -> {
+            val enabled = intent.getBooleanExtra("enabled", !player.shuffleModeEnabled)
+            player.shuffleModeEnabled = enabled
+        }
+
+        "repeat" -> {
+            val rep = intent.getStringExtra("mode")?.trim()?.lowercase()
+            player.repeatMode = when (rep) {
+                "one" -> Player.REPEAT_MODE_ONE
+                "all" -> Player.REPEAT_MODE_ALL
+                else -> Player.REPEAT_MODE_OFF
+            }
+        }
+
+        "set_volume" -> {
+            val pct = intent.getIntExtra("percent", -1)
+            val lvl = if (pct in 0..100) pct / 100f else intent.getFloatExtra("level", -1f)
+            if (lvl in 0f..1f) player.volume = lvl
+        }
+
+        "set_speed" -> {
+            val spd = intent.getFloatExtra("speed", 1f).coerceIn(0.25f, 3f)
+            val pitch = intent.getFloatExtra("pitch", player.playbackParameters.pitch).coerceIn(0.25f, 3f)
+            player.playbackParameters = PlaybackParameters(spd, pitch)
+        }
+
+        "sleep_timer" -> {
+            val mins = intent.getIntExtra("minutes", 0)
+            if (mins == 0) {
+                sleepTimer.stop()
+            } else {
+                sleepTimer.start(mins)
+            }
+        }
+
+        "set_pref" -> {
+            val key = intent.getStringExtra("key")?.trim().orEmpty()
+            val type = intent.getStringExtra("type")?.trim()?.lowercase().orEmpty()
+            val value = intent.getStringExtra("value")
+            if (key.isNotBlank() && value != null) {
+                ioScope.launch {
+                    runCatching {
+                        dataStore.edit { prefs ->
+                            when (type) {
+                                "bool", "boolean" -> prefs[booleanPreferencesKey(key)] = value.equals("true", ignoreCase = true)
+                                "int", "integer" -> value.toIntOrNull()?.let { prefs[intPreferencesKey(key)] = it }
+                                "float" -> value.toFloatOrNull()?.let { prefs[floatPreferencesKey(key)] = it }
+                                "long" -> value.toLongOrNull()?.let { prefs[longPreferencesKey(key)] = it }
+                                else -> prefs[stringPreferencesKey(key)] = value
+                            }
+                        }
+                        Log.i(DjControlReceiver.TAG, "Updated pref $key ($type) = $value")
+                    }.onFailure { err ->
+                        Log.e(DjControlReceiver.TAG, "Failed set_pref $key", err)
+                    }
+                }
+            }
+        }
+
+        "get_prefs" -> {
+            ioScope.launch {
+                runCatching {
+                    val all = dataStore.data.first().asMap()
+                    val json = JSONObject()
+                    all.forEach { (k, v) -> json.put(k.name, v.toString()) }
+                    val payload = json.toString()
+                    Log.i(DjControlReceiver.TAG, "[YUMA_DJ_PREFS] $payload")
+                    val outDir = getExternalFilesDir(null) ?: filesDir
+                    File(outDir, DjControlReceiver.PREFS_FILE_NAME).writeText(payload)
+                }
+            }
+            return
+        }
+
+        "get_queue" -> {
+            val arr = JSONArray()
+            for (i in 0 until player.mediaItemCount) {
+                val item = player.getMediaItemAt(i)
+                arr.put(
+                    JSONObject().apply {
+                        put("index", i)
+                        put("id", item.mediaId)
+                        put("title", item.mediaMetadata.title?.toString() ?: "")
+                        put("artist", item.mediaMetadata.artist?.toString() ?: "")
+                    }
+                )
+            }
+            val payload = JSONObject().apply {
+                put("currentIndex", player.currentMediaItemIndex)
+                put("count", player.mediaItemCount)
+                put("items", arr)
+            }.toString()
+            Log.i(DjControlReceiver.TAG, "[YUMA_DJ_QUEUE] $payload")
+            ioScope.launch {
+                runCatching {
+                    val outDir = getExternalFilesDir(null) ?: filesDir
+                    File(outDir, DjControlReceiver.QUEUE_FILE_NAME).writeText(payload)
+                }
+            }
+            return
+        }
+
         "stop" -> stopAndClearPlayback(clearPersistentState = false)
 
         "like" -> toggleLike()
@@ -224,6 +353,44 @@ internal fun MusicService.handleDjCommand(intent: Intent) {
 
     writeDjStatusSnapshot()
 }
+
+private fun parseDjIds(intent: Intent): List<String> {
+    val rawIds = intent.getStringExtra("ids")?.trim().orEmpty()
+    if (rawIds.isNotBlank()) {
+        return rawIds.split(",").map { it.trim() }.filter { it.isNotBlank() }
+    }
+    val single = intent.getStringExtra("id")?.trim().orEmpty()
+    return if (single.isNotBlank()) listOf(single) else emptyList()
+}
+
+private suspend fun MusicService.buildDjMediaItems(ids: List<String>): List<MediaItem> =
+    withContext(Dispatchers.IO) {
+        ids.map { vid ->
+            val dbSong = runCatching { database.song(vid).first() }.getOrNull()
+            val title = dbSong?.song?.title ?: vid
+            val artistNames = dbSong?.artists?.joinToString(", ") { it.name }.orEmpty()
+            val meta = MediaMetadata(
+                id = vid,
+                title = title,
+                artists = dbSong?.artists?.map { MediaMetadata.Artist(it.id, it.name) } ?: emptyList(),
+                duration = dbSong?.song?.duration ?: -1,
+                thumbnailUrl = dbSong?.song?.thumbnailUrl,
+            )
+            MediaItem.Builder()
+                .setMediaId(vid)
+                .setUri(vid)
+                .setTag(meta)
+                .setMediaMetadata(
+                    Media3Metadata.Builder()
+                        .setTitle(title)
+                        .setArtist(artistNames)
+                        .setIsPlayable(true)
+                        .setMediaType(Media3Metadata.MEDIA_TYPE_MUSIC)
+                        .build()
+                )
+                .build()
+        }
+    }
 
 private fun MusicService.applyDjPlaybackMode(
     mode: String?,
@@ -278,6 +445,10 @@ internal fun MusicService.writeDjStatusSnapshot() {
         put("bitrate", audioFmt?.bitrate ?: 0)
         put("isFlac", (audioFmt?.sampleMimeType?.contains("flac", ignoreCase = true) == true))
         put("isFullscreenVideo", YouTubeVideoModeState.isFullscreen)
+        put("shuffle", player.shuffleModeEnabled)
+        put("repeatMode", player.repeatMode)
+        put("volume", player.volume.toDouble())
+        put("speed", player.playbackParameters.speed.toDouble())
         put("queueSize", player.mediaItemCount)
         put("currentIndex", player.currentMediaItemIndex)
         put("timestamp", System.currentTimeMillis())

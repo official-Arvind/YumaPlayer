@@ -48,10 +48,11 @@ import re.muwmix.yuma.playback.video.rememberYouTubeVideoSession
 import re.muwmix.yuma.playback.video.videoCropTransform
 import re.muwmix.yuma.ui.player.ambient.LocalAmbientColors
 import re.muwmix.yuma.ui.player.player_0.LocalCanvasGlassState
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
 import re.muwmix.yuma.ui.utils.LocalGlobalVisibility
 
 private const val SAMPLE_SIZE = 72
-private const val SAMPLE_INTERVAL_MS = 1500L
+private const val SAMPLE_INTERVAL_MS = 2500L
 private const val CROP_ANIM_MS = 700
 
 @Composable
@@ -99,6 +100,7 @@ internal fun YouTubeVideoSurface(
     }
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val isTvDevice = LocalIsTvDevice.current
     val isGlobalVisibleState by rememberUpdatedState(LocalGlobalVisibility.current)
     val isPlayingState by rememberUpdatedState(isPlaying)
     val isLiveBgEnabledState by rememberUpdatedState(liveBackgroundEnabled)
@@ -110,9 +112,10 @@ internal fun YouTubeVideoSurface(
         }
     }
 
-    val isSamplingActive by remember(session, slideOffset) {
+    val isSamplingActive by remember(session, slideOffset, isTvDevice) {
         derivedStateOf {
-            isGlobalVisibleState &&
+            !isTvDevice &&
+                isGlobalVisibleState &&
                 isPlayingState &&
                 session.hasFrame &&
                 slideOffset() > 0.95f
@@ -182,7 +185,7 @@ internal fun YouTubeVideoSurface(
             AndroidView(
                 factory = { ctx ->
                     TextureView(ctx).apply {
-                        isOpaque = false
+                        isOpaque = true
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                                 attachedTexture = surface

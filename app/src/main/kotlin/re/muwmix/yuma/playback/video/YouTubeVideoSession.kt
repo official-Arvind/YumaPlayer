@@ -5,6 +5,7 @@
 package re.muwmix.yuma.playback.video
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.HandlerThread
@@ -35,10 +36,10 @@ private const val CATCH_UP_MS = 2_500f
 private const val MAX_NUDGE = 0.12f
 private const val SEEK_GIVE_UP_MS = 9_000L
 private const val MAX_LEAD_MS = 3_000L
-private const val MIN_BUFFER_MS = 12_000
-private const val MAX_BUFFER_MS = 40_000
-private const val BUFFER_TO_START_MS = 800
-private const val BUFFER_TO_RESUME_MS = 1_600
+private const val MIN_BUFFER_MS = 8_000
+private const val MAX_BUFFER_MS = 30_000
+private const val BUFFER_TO_START_MS = 350
+private const val BUFFER_TO_RESUME_MS = 750
 private const val TARGET_BUFFER_BYTES = 12 * 1024 * 1024
 
 private val videoHandler: Handler by lazy { Handler(HandlerThread("YouTubeVideo").apply { start() }.looper) }
@@ -54,6 +55,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     var loaded: VideoStreams? = null; private set
 
     private val appContext = context.applicationContext
+    private val isTvDevice = appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     private val handler = videoHandler
     private val main = Handler(Looper.getMainLooper())
     private val surfaceStack = VideoSurfaceStack()
@@ -163,8 +165,24 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     private fun buildPlayer(): ExoPlayer {
-        val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(MIN_BUFFER_MS, MAX_BUFFER_MS, BUFFER_TO_START_MS, BUFFER_TO_RESUME_MS).setTargetBufferBytes(TARGET_BUFFER_BYTES).build()
-        return ExoPlayer.Builder(appContext, DefaultRenderersFactory(appContext).setEnableDecoderFallback(true))
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                if (isTvDevice) 6_000 else MIN_BUFFER_MS,
+                if (isTvDevice) 18_000 else MAX_BUFFER_MS,
+                if (isTvDevice) 450 else BUFFER_TO_START_MS,
+                if (isTvDevice) 900 else BUFFER_TO_RESUME_MS,
+            )
+            .setTargetBufferBytes(if (isTvDevice) 6 * 1024 * 1024 else TARGET_BUFFER_BYTES)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val renderers = DefaultRenderersFactory(appContext)
+            .setEnableDecoderFallback(true)
+            .apply {
+                if (isTvDevice) {
+                    setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+                }
+            }
+        return ExoPlayer.Builder(appContext, renderers)
             .setLooper(handler.looper)
             .setLoadControl(loadControl)
             .build()
@@ -179,7 +197,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             }
     }
 
-    private fun capLines(): Int = minOf(decoderCap, quality.maxHeight ?: autoCap)
+    private fun capLines(): Int = minOf(decoderCap, quality.maxHeight ?: autoCap, if (isTvDevice) 720 else Int.MAX_VALUE)
 
     private fun prepareSource(p: ExoPlayer, s: VideoStreams, positionMs: Long) {
         val cap = capLines()
@@ -229,20 +247,23 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             if (seekStartedAt != 0L && now - seekStartedAt > SEEK_GIVE_UP_MS) seekStartedAt = 0L
             return
         }
+        val hardSync = if (isTvDevice) 1_800L else HARD_SYNC_MS
+        val settled = if (isTvDevice) 120L else SETTLED_MS
+        val maxNudge = if (isTvDevice) 0.05f else MAX_NUDGE
         val drift = p.currentPosition - expected
-        if (abs(drift) > HARD_SYNC_MS) {
+        if (abs(drift) > hardSync) {
             val lead = if (playing) (seekLatencyMs * songSpeed).toLong().coerceIn(0L, MAX_LEAD_MS) else 0L
             seekStartedAt = now
             p.seekTo((expected + lead).coerceAtMost(duration - 1L))
             setSpeed(p, songSpeed)
             return
         }
-        val nudge = if (!playing || abs(drift) < SETTLED_MS) 0f else (-drift / CATCH_UP_MS).coerceIn(-MAX_NUDGE, MAX_NUDGE)
+        val nudge = if (!playing || abs(drift) < settled) 0f else (-drift / CATCH_UP_MS).coerceIn(-maxNudge, maxNudge)
         setSpeed(p, songSpeed * (1f + nudge))
     }
 
     private fun setSpeed(p: ExoPlayer, value: Float) {
-        if (abs(value - speed) < 0.004f) return
+        if (abs(value - speed) < (if (isTvDevice) 0.015f else 0.004f)) return
         speed = value
         p.setPlaybackSpeed(value)
     }

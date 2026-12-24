@@ -33,6 +33,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import re.muwmix.yuma.R
+import re.muwmix.yuma.utils.rememberPreference
+import re.muwmix.yuma.playback.video.YouTubeVideoModeState
+import re.muwmix.yuma.constants.AutoPlayVideoModeKey
+import re.muwmix.yuma.LocalPlayerConnection
 import re.muwmix.yuma.ui.component.YumaRollingText
 import re.muwmix.yuma.ui.haptics.rememberYumaHaptics
 import re.muwmix.yuma.ui.state.PlayerUiState
@@ -65,7 +69,26 @@ fun PlayerToolbar(
             .fillMaxWidth()
             .height(56.dp)
     ) {
-        if (!state.isImmersiveEnabled) {
+        val playerConnection = LocalPlayerConnection.current
+        val currentMediaMeta by (playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) })
+        val currentSongId = currentMediaMeta?.id.orEmpty()
+        val (autoPlayVideoMode) = rememberPreference(AutoPlayVideoModeKey, defaultValue = false)
+        val isVideoModeActive = YouTubeVideoModeState.isVideoEnabledForTrack(currentSongId, autoPlayVideoMode)
+        val showSongVideoPill = currentSongId.isNotBlank() && !currentSongId.startsWith("local:") && !state.isLyricsVisible
+
+        if (showSongVideoPill) {
+            SongVideoModeToggle(
+                isVideoMode = isVideoModeActive,
+                enabled = enabled,
+                onSelectVideo = { wantVideo ->
+                    haptics.click()
+                    if (wantVideo != isVideoModeActive) {
+                        YouTubeVideoModeState.toggleTrackVideo(currentSongId, autoPlayVideoMode)
+                    }
+                },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else if (!state.isImmersiveEnabled) {
             val subtitle = state.queueTitle?.takeIf { it.isNotBlank() } ?: state.album?.takeIf { it.isNotBlank() }
             Column(
                 modifier = Modifier
@@ -231,6 +254,66 @@ fun SleepTimerTopBadge(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = LocalAccentFontFamily.current,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongVideoModeToggle(
+    isVideoMode: Boolean,
+    enabled: Boolean,
+    onSelectVideo: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.32f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val songSelected = !isVideoMode
+        val videoSelected = isVideoMode
+
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (songSelected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                .yumaClickable(enabled = enabled, pressedScale = 0.94f) {
+                    if (!songSelected) onSelectVideo(false)
+                }
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.song_mode),
+                color = if (songSelected) Color.White else Color.White.copy(alpha = 0.62f),
+                fontSize = 12.sp,
+                fontWeight = if (songSelected) FontWeight.Bold else FontWeight.Medium,
+                fontFamily = LocalArchiveTuneFontFamily.current,
+                maxLines = 1,
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (videoSelected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                .yumaClickable(enabled = enabled, pressedScale = 0.94f) {
+                    if (!videoSelected) onSelectVideo(true)
+                }
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.video_mode),
+                color = if (videoSelected) Color.White else Color.White.copy(alpha = 0.62f),
+                fontSize = 12.sp,
+                fontWeight = if (videoSelected) FontWeight.Bold else FontWeight.Medium,
+                fontFamily = LocalArchiveTuneFontFamily.current,
+                maxLines = 1,
             )
         }
     }

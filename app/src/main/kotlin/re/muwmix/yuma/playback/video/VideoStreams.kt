@@ -5,6 +5,10 @@
 package re.muwmix.yuma.playback.video
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import java.util.concurrent.ConcurrentHashMap
 import re.muwmix.yuma.constants.PlayerStreamClient
 import re.muwmix.yuma.innertube.YouTube
 import re.muwmix.yuma.innertube.models.YouTubeClient
@@ -16,6 +20,7 @@ import timber.log.Timber
 import kotlin.math.abs
 
 private const val TAG = "VideoStreams"
+private val videoStreamsCache = ConcurrentHashMap<String, VideoStreams>()
 private const val EXPIRY_SAFETY_MS = 60_000L
 private val CODECS_PATTERN = Regex("codecs=\"([^\"]+)\"")
 private val LINE_STEPS = intArrayOf(144, 240, 360, 480, 720, 1080, 1440, 2160, 4320)
@@ -125,6 +130,9 @@ internal suspend fun resolveYouTubeVideoStreams(
     if (videoId.isBlank() || videoId.startsWith("spotify:")) {
         return Result.failure(IllegalArgumentException("Unsupported videoId for YouTube video playback: $videoId"))
     }
+    videoStreamsCache[videoId]?.takeIf { !it.isExpired }?.let { cached ->
+        return Result.success(cached)
+    }
     return runCatching {
         val authState = YouTubeVideoStreamResolver.ensureVideoAuthState(videoId)
         val signatureTimestamp = PlaybackStreamUrlDecipher.getSignatureTimestampOrNull(videoId)
@@ -160,22 +168,29 @@ internal suspend fun resolveYouTubeVideoStreams(
                 val sharpRaw = if (adaptive.isNotEmpty()) pickSharpFamily(adaptive, maxPrimaryLines) else emptyList()
 
                 suspend fun decipherAll(list: List<PlayerResponse.StreamingData.Format>): List<VideoTrack> =
-                    list.mapNotNull { fmt ->
-                        val url = YouTubeVideoStreamResolver.decipherVideoCandidateUrl(fmt, videoId, client, authState)
-                            ?: return@mapNotNull null
-                        fmt.toVideoTrack(url)
+                    coroutineScope {
+                        list.map { fmt ->
+                            async {
+                                val url = YouTubeVideoStreamResolver.decipherVideoCandidateUrl(fmt, videoId, client, authState)
+                                    ?: return@async null
+                                fmt.toVideoTrack(url)
+                            }
+                        }.awaitAll().filterNotNull()
                     }
 
-                val tracks = decipherAll(primaryRaw)
+                val (tracks, sharpTracks) = coroutineScope {
+                    val primaryDef = async { decipherAll(primaryRaw) }
+                    val sharpDef = async { decipherAll(sharpRaw) }
+                    primaryDef.await() to sharpDef.await()
+                }
                 if (tracks.isEmpty()) continue
-                val sharpTracks = decipherAll(sharpRaw)
                 val firstUrl = tracks.first().url
                 val expireSecs = StreamUrlCache.resolveExpireSeconds(streamingData.expiresInSeconds, firstUrl)
                 val durationMs = sourcePool.firstNotNullOfOrNull { it.approxDurationMs?.toLongOrNull()?.takeIf { d -> d > 0L } }
                     ?: response.videoDetails?.lengthSeconds?.toLongOrNull()?.let { it * 1000L }
                     ?: 0L
 
-                return@runCatching VideoStreams(
+                val resolvedStreams = VideoStreams(
                     videoId = videoId,
                     tracks = tracks,
                     headers = mapOf("User-Agent" to client.userAgent),
@@ -183,6 +198,9 @@ internal suspend fun resolveYouTubeVideoStreams(
                     durationMs = durationMs,
                     sharpTracks = sharpTracks,
                 )
+                if (videoStreamsCache.size > 64) videoStreamsCache.clear()
+                videoStreamsCache[videoId] = resolvedStreams
+                return@runCatching resolvedStreams
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
