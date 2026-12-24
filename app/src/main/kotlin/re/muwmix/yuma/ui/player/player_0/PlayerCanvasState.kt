@@ -5,7 +5,7 @@
  */
 
 package re.muwmix.yuma.ui.player.player_0
-import re.muwmix.yuma.LocalIsTvDevice
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
 
 import re.muwmix.yuma.ui.theme.LocalIsTvDevice
 

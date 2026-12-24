@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata as Media3Metadata
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -262,7 +263,7 @@ private fun MusicService.applyDjPlaybackMode(
 
 internal fun MusicService.writeDjStatusSnapshot() {
     val meta = currentMediaMetadata.value ?: player.currentMetadata
-    val audioFmt = player.audioFormat
+    val audioFmt = (player as? ExoPlayer)?.audioFormat
     val json = JSONObject().apply {
         put("playing", player.isPlaying)
         put("playbackState", player.playbackState)
