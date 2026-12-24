@@ -84,18 +84,15 @@ import kotlinx.coroutines.flow.flowOf
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.PlaybackSource
 import re.muwmix.yuma.db.entities.FormatEntity
-import re.muwmix.yuma.db.entities.codecLabel
 import re.muwmix.yuma.innertube.YouTube
 import re.muwmix.yuma.innertube.models.MediaInfo
 import re.muwmix.yuma.playback.resolvers.formatForSource
-import re.muwmix.yuma.playback.video.VideoModeState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
-import re.muwmix.yuma.ui.component.LocalBottomSheetPageState
 import re.muwmix.yuma.ui.component.YumaPopupSheet
 import re.muwmix.yuma.ui.main.LocalDatabase
 import re.muwmix.yuma.ui.main.LocalPlayerConnection
@@ -138,10 +135,7 @@ fun ShowMediaInfo(
     onDismiss: (() -> Unit)? = null,
 ) {
     if (videoId.isBlank()) return
-    val bottomSheetPageState = LocalBottomSheetPageState.current
-    val dismissAction: () -> Unit = {
-        if (onDismiss != null) onDismiss() else bottomSheetPageState.dismiss()
-    }
+    val dismissAction: () -> Unit = onDismiss ?: {}
     YumaPopupSheet(
         visible = true,
         onDismiss = dismissAction,
@@ -169,46 +163,24 @@ fun ShowMediaInfoContent(
     val selectedSourceFlow = remember(playerConnection) {
         playerConnection?.currentPlaybackSource ?: flowOf(PlaybackSource.YT_MUSIC)
     }
-    val actualSourcesFlow = remember(playerConnection) {
-        playerConnection?.actualPlaybackSources ?: flowOf(emptyMap())
-    }
-    val videoModeStateFlow = remember(playerConnection) {
-        playerConnection?.videoModeState ?: flowOf(VideoModeState.Idle)
-    }
-    val liveAudioFormatFlow = remember(playerConnection) {
-        playerConnection?.audioFormat ?: flowOf(null)
-    }
     val currentMediaMetadata by mediaMetadataFlow.collectAsStateWithLifecycle(initialValue = null)
     val selectedSource by selectedSourceFlow.collectAsStateWithLifecycle(initialValue = PlaybackSource.YT_MUSIC)
-    val actualSources by actualSourcesFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
-    val videoModeState by videoModeStateFlow.collectAsStateWithLifecycle(initialValue = VideoModeState.Idle)
-    val liveAudioFormat by liveAudioFormatFlow.collectAsStateWithLifecycle(initialValue = null)
     val isCurrentTrack = videoId == currentMediaMetadata?.id
-    val activeVideo =
-        (videoModeState as? VideoModeState.Active)?.takeIf { isCurrentTrack && it.sourceSongId == videoId }
-    val effectiveSource =
-        when {
-            activeVideo != null -> PlaybackSource.YT_MUSIC
-            isCurrentTrack -> actualSources[videoId] ?: selectedSource
-            else -> selectedSource
-        }
-    val effectiveVideoId = activeVideo?.targetVideoId ?: videoId
     val song by database.song(videoId).collectAsStateWithLifecycle(initialValue = null)
     val currentPlayingFormat by currentFormatFlow.collectAsStateWithLifecycle(initialValue = null)
     val flacDbFormat by remember(videoId) {
         database.formatForSource(videoId, PlaybackSource.FLAC)
     }.collectAsStateWithLifecycle(initialValue = null)
-    val fallbackDbFormat by remember(effectiveVideoId, effectiveSource) {
-        database.formatForSource(effectiveVideoId, effectiveSource)
+    val fallbackDbFormat by remember(videoId, selectedSource) {
+        database.formatForSource(videoId, selectedSource)
     }.collectAsStateWithLifecycle(initialValue = null)
     val currentFormat =
         resolveMediaInfoFormat(
             isCurrentTrack = isCurrentTrack,
-            selectedSource = effectiveSource,
+            selectedSource = selectedSource,
             currentPlayingFormat = currentPlayingFormat,
             flacDbFormat = flacDbFormat,
             fallbackDbFormat = fallbackDbFormat,
-            isVideoModeActive = activeVideo != null,
         )
 
     var info by remember(videoId) { mutableStateOf<MediaInfo?>(null) }
@@ -235,10 +207,10 @@ fun ShowMediaInfoContent(
     val detailsLabel = stringResource(R.string.details)
     val numbersLabel = stringResource(R.string.numbers)
 
-    LaunchedEffect(effectiveVideoId, retryKey) {
+    LaunchedEffect(videoId, retryKey) {
         isLoading = true
         loadError = false
-        YouTube.getMediaInfo(effectiveVideoId)
+        YouTube.getMediaInfo(videoId)
             .onSuccess {
                 info = it
                 isLoading = false
@@ -277,37 +249,18 @@ fun ShowMediaInfoContent(
         durationText?.let {
             add(MediaInfoDetail(label = "Length", value = it))
         }
-        add(MediaInfoDetail(label = mediaIdLabel, value = effectiveVideoId))
+        add(MediaInfoDetail(label = mediaIdLabel, value = videoId))
     }
 
     val technicalDetails = buildList {
-        if (activeVideo != null) {
-            val resLabel =
-                if (activeVideo.width > 0 && activeVideo.height > 0) {
-                    "${activeVideo.qualityLabel} (${activeVideo.width}×${activeVideo.height})"
-                } else {
-                    activeVideo.qualityLabel
-                }
-            add(MediaInfoDetail(label = "Video quality", value = resLabel))
-            if (activeVideo.targetVideoId != videoId) {
-                add(MediaInfoDetail(label = "Official video ID", value = activeVideo.targetVideoId))
-            }
-        }
-        currentFormat?.itag?.takeIf { it > 0 }?.toString()?.let {
+        currentFormat?.itag?.toString()?.let {
             add(MediaInfoDetail(label = stringResource(R.string.media_info_itag), value = it))
         }
         currentFormat?.mimeType?.takeIf { it.isNotBlank() }?.let {
             add(MediaInfoDetail(label = mimeTypeLabel, value = it))
         }
-        val resolvedCodec =
-            currentFormat?.codecLabel()?.takeIf { it.isNotBlank() && it != "Unknown" }
-                ?: currentFormat?.codecs?.takeIf { it.isNotBlank() }
-                ?: if (activeVideo != null) liveAudioFormat?.substringBefore("|")?.trim()?.takeIf { it.isNotBlank() } ?: "OPUS" else null
-        resolvedCodec?.let {
+        currentFormat?.codecs?.takeIf { it.isNotBlank() }?.let {
             add(MediaInfoDetail(label = codecsLabel, value = it))
-        }
-        currentFormat?.bitsPerSample?.takeIf { it > 0 }?.let {
-            add(MediaInfoDetail(label = "Bit depth", value = "$it-bit"))
         }
         currentFormat?.bitrate?.takeIf { it > 0 }?.let {
             add(MediaInfoDetail(label = bitrateLabel, value = "${it / 1000} Kbps"))
@@ -324,20 +277,11 @@ fun ShowMediaInfoContent(
     }
 
     val quickFacts = buildList {
-        if (activeVideo != null) {
-            add(MediaInfoQuickFact(iconRes = R.drawable.play, text = activeVideo.qualityLabel))
-        }
-        val codecLabel =
-            currentFormat?.codecLabel()?.takeIf { it.isNotBlank() && it != "Unknown" }
-                ?: currentFormat?.codecs?.takeIf { it.isNotBlank() }
-                ?: currentFormat?.mimeType?.substringBefore(';')?.takeIf { it.isNotBlank() }
-                ?: if (activeVideo != null) liveAudioFormat?.substringBefore("|")?.trim()?.takeIf { it.isNotBlank() } ?: "OPUS" else null
+        val codecLabel = currentFormat?.codecs?.takeIf { it.isNotBlank() }
+            ?: currentFormat?.mimeType?.substringBefore(';')?.takeIf { it.isNotBlank() }
         codecLabel?.let { add(MediaInfoQuickFact(iconRes = R.drawable.graphic_eq, text = it)) }
-        val bitrateChip =
-            currentFormat?.bitrate?.takeIf { it > 0 }?.let { "${it / 1000} Kbps" }
-                ?: if (activeVideo != null) liveAudioFormat?.substringAfter("|", "")?.trim()?.takeIf { it.isNotBlank() } else null
-        bitrateChip?.let {
-            add(MediaInfoQuickFact(iconRes = R.drawable.waves, text = it))
+        currentFormat?.bitrate?.takeIf { it > 0 }?.let {
+            add(MediaInfoQuickFact(iconRes = R.drawable.waves, text = "${it / 1000} Kbps"))
         }
         currentFormat?.contentLength?.takeIf { it > 0 }?.let {
             add(MediaInfoQuickFact(iconRes = R.drawable.storage, text = Formatter.formatShortFileSize(context, it)))
@@ -997,19 +941,7 @@ internal fun resolveMediaInfoFormat(
     currentPlayingFormat: FormatEntity?,
     flacDbFormat: FormatEntity?,
     fallbackDbFormat: FormatEntity?,
-    isVideoModeActive: Boolean = false,
 ): FormatEntity? {
-    if (isCurrentTrack && (isVideoModeActive || selectedSource == PlaybackSource.YT_MUSIC)) {
-        val ytPlaying =
-            currentPlayingFormat?.takeUnless {
-                it.mimeType.contains("flac", ignoreCase = true) || it.mimeType.contains("alac", ignoreCase = true)
-            }
-        val ytFallback =
-            fallbackDbFormat?.takeUnless {
-                it.mimeType.contains("flac", ignoreCase = true) || it.mimeType.contains("alac", ignoreCase = true)
-            }
-        return ytPlaying ?: ytFallback
-    }
     val preferredDbFormat =
         if (selectedSource == PlaybackSource.FLAC && flacDbFormat != null) {
             flacDbFormat

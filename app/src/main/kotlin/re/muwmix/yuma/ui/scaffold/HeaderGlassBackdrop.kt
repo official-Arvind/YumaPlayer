@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -24,11 +25,13 @@ import re.muwmix.yuma.constants.AppBarHeight
 import re.muwmix.yuma.constants.BlurNavBarKey
 import re.muwmix.yuma.constants.DisableBlurKey
 import re.muwmix.yuma.constants.PureBlackKey
+import re.muwmix.yuma.ui.component.LocalArtworkSurfaceColor
 import re.muwmix.yuma.ui.component.glass.GlassFadeDirection
 import re.muwmix.yuma.ui.component.glass.GlassState
 import re.muwmix.yuma.ui.component.glass.ProgressiveGlassBackground
 import re.muwmix.yuma.ui.settings.SettingsDimensions
 import re.muwmix.yuma.ui.theme.YdsInsets
+import re.muwmix.yuma.ui.utils.LocalPlayerBackdropAlpha
 import re.muwmix.yuma.utils.rememberPreference
 
 @Composable
@@ -59,19 +62,26 @@ fun HeaderGlassBackdrop(
     val statusBarTop = with(LocalDensity.current) { YdsInsets.stableSystemBars.getTop(this).toDp() }
     val effectiveHeight = (height ?: (AppBarHeight + statusBarTop)) + SettingsDimensions.HeaderFadeFeather
 
-    val effectiveSurfaceColor = if (effectivePureBlack) Color.Black else surfaceColor
+    val hasArtworkSurface = LocalArtworkSurfaceColor.current != null
+    val effectiveSurfaceColor = if (effectivePureBlack && !hasArtworkSurface) Color.Black else surfaceColor
+    val backdropAlphaProvider = LocalPlayerBackdropAlpha.current
+    val effectiveAlpha: () -> Float = {
+        val p = progress()
+        val baseAlpha = if (hasCollapsibleHeader) {
+            smoothstep(0.70f, 0.95f, p)
+        } else {
+            if (isBlurActive || !alwaysShowFallback) p else 1f
+        }
+        baseAlpha * backdropAlphaProvider()
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(effectiveHeight)
             .graphicsLayer {
-                val p = progress()
-                alpha = if (hasCollapsibleHeader) {
-                    smoothstep(0.70f, 0.95f, p)
-                } else {
-                    if (isBlurActive || !alwaysShowFallback) p else 1f
-                }
+                alpha = effectiveAlpha()
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             },
     ) {
         if (isBlurActive) {
@@ -79,8 +89,10 @@ fun HeaderGlassBackdrop(
                 state = glassState,
                 maxBlurRadius = { SettingsDimensions.BlurRadiusDefault },
                 tint = Color.Transparent,
-                foundationColor = null,
+                foundationColor = effectiveSurfaceColor,
                 direction = GlassFadeDirection.BottomToTop,
+                steps = 3,
+                obscured = { effectiveAlpha() <= 0.001f },
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
@@ -88,12 +100,10 @@ fun HeaderGlassBackdrop(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                effectiveSurfaceColor.copy(alpha = 0.75f),
-                                effectiveSurfaceColor.copy(alpha = 0.50f),
-                                effectiveSurfaceColor.copy(alpha = 0.20f),
-                                Color.Transparent,
-                            ),
+                            0.0f to effectiveSurfaceColor.copy(alpha = 0.90f),
+                            0.3f to effectiveSurfaceColor.copy(alpha = 0.60f),
+                            0.6f to effectiveSurfaceColor.copy(alpha = 0.30f),
+                            1.0f to Color.Transparent,
                         ),
                     ),
             )

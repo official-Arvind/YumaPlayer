@@ -36,15 +36,16 @@ import re.muwmix.yuma.playback.engine.SafeTrackSelectionFactory
 import re.muwmix.yuma.playback.engine.prepareNext
 import re.muwmix.yuma.playback.audio.isPlayerInitialized
 import re.muwmix.yuma.playback.audio.playbackAudioAttributes
+import re.muwmix.yuma.playback.crossmix.CrossmixTransitionAudioProcessor
 import re.muwmix.yuma.playback.smart.TrackAnalyzer
 
 internal fun MusicService.prepareSecondaryCrossfadePlayer(
     target: CrossfadeTarget,
     startPositionMs: Long = 0L,
 ): ExoPlayer? {
-    if (secondaryPreparationFailedMediaId == target.mediaId) return null
-    val incomingAnalysis = if (automixEnabled) TrackAnalyzer.getCached(target.mediaId) else null
-    val cueInMs = resolveIncomingCueInMs(activeAutomixPlan, incomingAnalysis, startPositionMs)
+    if (crossfadeState.secondaryPreparationFailedMediaId == target.mediaId) return null
+    val incomingAnalysis = if (crossfadeState.automixEnabled) TrackAnalyzer.getCached(target.mediaId) else null
+    val cueInMs = resolveIncomingCueInMs(crossfadeState.activeAutomixPlan, incomingAnalysis, startPositionMs)
     val player = prepareNext(target)
     if (player != null && cueInMs > 0L && player.currentPosition != cueInMs) {
         player.seekTo(target.index, cueInMs)
@@ -54,11 +55,13 @@ internal fun MusicService.prepareSecondaryCrossfadePlayer(
 
 internal fun MusicService.createSecondaryCrossfadePlayer(): ExoPlayer {
     val djFilter = DjFilterAudioProcessor()
+    val crossmixProcessor = CrossmixTransitionAudioProcessor()
     val inspector = createDeckStreamInspector()
+    val activeSessionId = if (isPlayerInitialized()) localPlayer.audioSessionId else C.AUDIO_SESSION_ID_UNSET
     return ExoPlayer
         .Builder(applicationContext)
         .setMediaSourceFactory(createMediaSourceFactory())
-        .setRenderersFactory(createRenderersFactory(djFilter, streamInspector = inspector))
+        .setRenderersFactory(createRenderersFactory(djFilter, streamInspector = inspector, crossmixProcessor = crossmixProcessor))
         .setLoadControl(createCrossfadeLoadControl())
         .setTrackSelector(DefaultTrackSelector(this, SafeTrackSelectionFactory()))
         .setHandleAudioBecomingNoisy(false)
@@ -68,8 +71,12 @@ internal fun MusicService.createSecondaryCrossfadePlayer(): ExoPlayer {
         .setSeekForwardIncrementMs(5000)
         .build()
         .apply {
+            if (activeSessionId != C.AUDIO_SESSION_ID_UNSET && activeSessionId != 0) {
+                setAudioSessionId(activeSessionId)
+            }
             registerStreamInspector(this, inspector)
-            djFilterByPlayer[this] = djFilter
+            playerEngineHolder.djFilterByPlayer[this] = djFilter
+            crossmixProcessorByPlayer[this] = crossmixProcessor
             addListener(secondaryCrossfadeListener)
             setOffloadEnabled(false)
             skipSilenceEnabled = localPlayer.skipSilenceEnabled
@@ -154,28 +161,28 @@ internal fun MusicService.hasBufferedForSmoothStart(
 
 internal fun MusicService.cancelSecondaryCrossfadePreparation() {
     bumpCrossfadePlanGeneration()
-    secondaryPreparationFailedMediaId = secondaryCrossfadeTarget?.mediaId
-    hasPreparedSecondaryPlayer = false
-    if (isCrossfading) {
-        crossfadeJob?.cancel()
-        crossfadeJob = null
-        isCrossfading = false
-        crossfadeHandoffInProgress = false
-        activeAutomixPlan = null
-        crossfadeProgress = 0f
-        crossfadeIncomingBaseVolume = 1f
-        crossfadePlaybackRequested = false
+    crossfadeState.secondaryPreparationFailedMediaId = playerEngineHolder.secondaryCrossfadeTarget?.mediaId
+    crossfadeState.hasPreparedSecondaryPlayer = false
+    if (crossfadeState.isCrossfading) {
+        crossfadeState.crossfadeJob?.cancel()
+        crossfadeState.crossfadeJob = null
+        crossfadeState.isCrossfading = false
+        crossfadeState.crossfadeHandoffInProgress = false
+        crossfadeState.activeAutomixPlan = null
+        crossfadeState.crossfadeProgress = 0f
+        crossfadeState.crossfadeIncomingBaseVolume = 1f
+        crossfadeState.crossfadePlaybackRequested = false
         if (isPlayerInitialized()) {
             applyEffectiveVolumeImmediately()
         }
     }
     if (isControllerInitialized) {
-        (controller as? ExoDeckController)?.cancel(resetVolume = false, resetPauseAtEnd = true)
+        (playerEngineHolder.controller as? ExoDeckController)?.cancel(resetVolume = false, resetPauseAtEnd = true)
     }
 }
 
 internal fun MusicService.releaseSecondaryCrossfadePlayer() {
     if (isControllerInitialized) {
-        (controller as? ExoDeckController)?.releaseTransitionDeck()
+        (playerEngineHolder.controller as? ExoDeckController)?.releaseTransitionDeck()
     }
 }

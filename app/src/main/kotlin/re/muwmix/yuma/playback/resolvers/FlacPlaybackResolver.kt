@@ -42,7 +42,7 @@ internal fun MusicService.resolveFlacPlaybackDataSpec(
         } else {
             try {
                 runBlocking(Dispatchers.IO) {
-                    val quality = qualityOverride ?: dataStore.get(FlacStreamingQualityKey, FlacQuality.MAX.name).toEnum(FlacQuality.MAX)
+                    val quality = qualityOverride ?: dataStore.get(FlacStreamingQualityKey, FlacQuality.CD.name).toEnum(FlacQuality.CD)
                     var song = database.song(mediaId).firstOrNull()
 
                     if (song == null) {
@@ -60,31 +60,31 @@ internal fun MusicService.resolveFlacPlaybackDataSpec(
 
                     val result = song?.let {
                         Timber.tag("FLAC_PLAYBACK").d("Resolving FLAC for: ${it.song.title} (ISRC: ${it.song.isrc ?: "none"}, mediaId: $mediaId)")
-                        losslessStreamResolver.resolve(it, quality)
+                        losslessStreamResolver.get().resolve(it, quality)
                     }
 
                     val formatKey = formatIdForSource(mediaId, PlaybackSource.FLAC)
 
                     if (result != null) {
                         Timber.tag("FLAC_PLAYBACK").i("FLAC resolved successfully: origin=${result.origin}, url=${result.url}")
-                        if (enableMemoryCache) {
-                            losslessUrlCache.put(formatKey, result)
+                        if (configCollector.enableMemoryCache) {
+                            playerEngineHolder.losslessUrlCache.put(formatKey, result)
                         }
                     } else {
                         Timber.tag("FLAC_PLAYBACK").w("FLAC resolver returned NULL for $mediaId")
-                        losslessUrlCache.remove(formatKey)
+                        playerEngineHolder.losslessUrlCache.remove(formatKey)
                     }
                     result
                 }
             } catch (e: InterruptedException) {
                 Timber.tag("FLAC_PLAYBACK").d("FLAC resolving interrupted by player skip")
-                losslessUrlCache.remove(formatIdForSource(mediaId, PlaybackSource.FLAC))
+                playerEngineHolder.losslessUrlCache.remove(formatIdForSource(mediaId, PlaybackSource.FLAC))
                 null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 Timber.tag("FLAC_PLAYBACK").e(e, "FLAC resolve failed")
-                losslessUrlCache.remove(formatIdForSource(mediaId, PlaybackSource.FLAC))
+                playerEngineHolder.losslessUrlCache.remove(formatIdForSource(mediaId, PlaybackSource.FLAC))
                 null
             }
         }

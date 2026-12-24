@@ -2,7 +2,7 @@
 
 package re.muwmix.yuma.ui.screens.settings.components
 
-import androidx.compose.foundation.background
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,36 +17,49 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import re.muwmix.yuma.LocalAnimationsDisabled
 import re.muwmix.yuma.R
 import re.muwmix.yuma.ui.navigation.ContainerBoundsTransform
 import re.muwmix.yuma.ui.navigation.LocalNavAnimatedContentScope
 import re.muwmix.yuma.ui.navigation.LocalSharedTransitionScope
+import re.muwmix.yuma.ui.navigation.UnclippedOverlayClip
 import re.muwmix.yuma.ui.navigation.containerTransformSource
+import re.muwmix.yuma.ui.navigation.rememberContainerSourceScopedKey
 import re.muwmix.yuma.ui.screens.settings.account.header.ActiveBackOrbitRing
 import re.muwmix.yuma.ui.screens.settings.account.header.ActiveFrontOrbitRing
+import re.muwmix.yuma.ui.screens.settings.account.header.AvatarBackdropConfig
+import re.muwmix.yuma.ui.screens.settings.account.header.AvatarBackdropGlow
 import re.muwmix.yuma.ui.screens.settings.account.header.ProfileHeroAvatar
 import re.muwmix.yuma.ui.settings.SettingsDimensions
 import re.muwmix.yuma.ui.theme.LocalAccentFontFamily
 import re.muwmix.yuma.ui.theme.LocalYumaColors
 import re.muwmix.yuma.ui.theme.yumaClickable
 import re.muwmix.yuma.ui.theme.yumaGlassCard
+import re.muwmix.yuma.ui.utils.LocalAppContentObscured
+
+private val SettingsCardBackdropConfig =
+    AvatarBackdropConfig.Default.copy(
+        height = 148.dp,
+        glowCenterX = 0.22f,
+        glowCenterY = 0.45f,
+    )
 
 @Composable
 fun SettingsProfileCard(
@@ -55,24 +67,50 @@ fun SettingsProfileCard(
     accountHandle: String,
     accountEmail: String,
     avatarUrl: String?,
-    bannerUrl: String?,
+    @Suppress("UNUSED_PARAMETER") bannerUrl: String?,
     isLoggedIn: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val yumaColors = LocalYumaColors.current
     val disableAnimations = LocalAnimationsDisabled.current
+    val isAppObscured by LocalAppContentObscured.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isLifecycleResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            isLifecycleResumed = event.targetState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    val shouldPauseAnimation = disableAnimations || !isLifecycleResumed || isAppObscured
+
+    var blurredAvatar by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(isLoggedIn, avatarUrl) {
+        if (!isLoggedIn || avatarUrl.isNullOrBlank()) {
+            blurredAvatar = null
+        }
+    }
     val cardShape = RoundedCornerShape(SettingsDimensions.SegmentedCornerLarge)
     val sharedTransitionScope = LocalSharedTransitionScope.current
     val navAnimatedContentScope = LocalNavAnimatedContentScope.current
+    val avatarKey = rememberContainerSourceScopedKey("account-avatar")
+    val nameKey = rememberContainerSourceScopedKey("account-name")
+    val handleKey = rememberContainerSourceScopedKey("account-handle")
     val avatarSharedModifier =
         if (sharedTransitionScope != null && navAnimatedContentScope != null) {
             with(sharedTransitionScope) {
                 Modifier.sharedElement(
-                    sharedContentState = rememberSharedContentState(key = "account-avatar"),
+                    sharedContentState = rememberSharedContentState(key = avatarKey),
                     animatedVisibilityScope = navAnimatedContentScope,
                     boundsTransform = ContainerBoundsTransform,
-                    zIndexInOverlay = 1f,
+                    zIndexInOverlay = 2f,
+                    clipInOverlayDuringTransition = UnclippedOverlayClip,
                 )
             }
         } else {
@@ -82,10 +120,10 @@ fun SettingsProfileCard(
         if (sharedTransitionScope != null && navAnimatedContentScope != null) {
             with(sharedTransitionScope) {
                 Modifier.sharedBounds(
-                    sharedContentState = rememberSharedContentState(key = "account-name"),
+                    sharedContentState = rememberSharedContentState(key = nameKey),
                     animatedVisibilityScope = navAnimatedContentScope,
                     boundsTransform = ContainerBoundsTransform,
-                    zIndexInOverlay = 1f,
+                    zIndexInOverlay = 2f,
                 )
             }
         } else {
@@ -95,10 +133,10 @@ fun SettingsProfileCard(
         if (sharedTransitionScope != null && navAnimatedContentScope != null) {
             with(sharedTransitionScope) {
                 Modifier.sharedBounds(
-                    sharedContentState = rememberSharedContentState(key = "account-handle"),
+                    sharedContentState = rememberSharedContentState(key = handleKey),
                     animatedVisibilityScope = navAnimatedContentScope,
                     boundsTransform = ContainerBoundsTransform,
-                    zIndexInOverlay = 1f,
+                    zIndexInOverlay = 2f,
                 )
             }
         } else {
@@ -147,66 +185,35 @@ fun SettingsProfileCard(
                         .fillMaxWidth()
                         .height(148.dp),
             ) {
-                if (isLoggedIn && !bannerUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = bannerUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                .drawWithContent {
-                                    drawContent()
-                                    drawRect(
-                                        brush =
-                                            Brush.verticalGradient(
-                                                0f to Color.Black,
-                                                0.50f to Color.Black,
-                                                1f to Color.Transparent,
-                                            ),
-                                        blendMode = BlendMode.DstIn,
-                                    )
-                                },
-                    )
-                } else {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors =
-                                            listOf(
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                                Color.Transparent,
-                                            ),
-                                    ),
-                                ),
-                    )
-                }
+                AvatarBackdropGlow(
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    avatarBitmap = blurredAvatar,
+                    isPaused = shouldPauseAnimation,
+                    config = SettingsCardBackdropConfig,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.TopStart)
-                        .offset(x = (-10).dp, y = (-2).dp)
+                        .padding(start = 2.dp, top = 2.dp)
                         .size(140.dp)
                         .then(avatarSharedModifier),
                 contentAlignment = Alignment.Center,
             ) {
                 ActiveBackOrbitRing(
-                    isPaused = disableAnimations,
+                    isPaused = shouldPauseAnimation,
                 )
 
                 ProfileHeroAvatar(
                     avatarUrl = if (isLoggedIn) avatarUrl else null,
-                    onAvatarBlurred = {},
+                    onAvatarBlurred = { blurredAvatar = it },
                 )
 
                 ActiveFrontOrbitRing(
-                    isPaused = disableAnimations,
+                    isPaused = shouldPauseAnimation,
                 )
             }
 

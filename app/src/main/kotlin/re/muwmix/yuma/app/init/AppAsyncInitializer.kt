@@ -27,7 +27,6 @@ import re.muwmix.yuma.utils.ProxyUtils
 import re.muwmix.yuma.utils.YTPlayerUtils
 import re.muwmix.yuma.utils.dataStore
 import re.muwmix.yuma.utils.get
-import re.muwmix.yuma.utils.potoken.BotGuardTokenGenerator
 import re.muwmix.yuma.utils.reportException
 import re.muwmix.yuma.utils.toPlaybackAuthState
 import okhttp3.Dns
@@ -84,14 +83,6 @@ internal fun App.initializeDeferredAsync() {
 
             if (prefs[UseLoginForBrowse] != false) {
                 YouTube.useLoginForBrowse = true
-            }
-
-            val initialVisitor = prefs[VisitorDataKey] ?: YouTube.visitorData
-            if (!initialVisitor.isNullOrBlank()) {
-                applicationScope.launch(Dispatchers.IO) {
-                    SplashGate.awaitSplashDone(3000L)
-                    BotGuardTokenGenerator.preWarm(initialVisitor)
-                }
             }
 
             if (prefs[RandomThemeOnStartupKey] == true) {
@@ -155,23 +146,17 @@ internal fun App.initializeDeferredAsync() {
     }
 
     applicationScope.launch(Dispatchers.IO) {
+        var hasEmitted = false
         dataStore.data
             .map { it.toPlaybackAuthState() }
             .distinctUntilChanged()
             .collect { authState ->
                 val previousFingerprint = YouTube.currentPlaybackAuthState().fingerprint
                 YouTube.authState = authState
-                if (previousFingerprint != authState.fingerprint) {
+                if (hasEmitted && previousFingerprint != authState.fingerprint) {
                     YTPlayerUtils.clearPlaybackAuthCaches()
-                    val newSessionId = authState.sessionId
-                    if (!newSessionId.isNullOrBlank()) {
-                        applicationScope.launch(Dispatchers.IO) {
-                            SplashGate.awaitSplashDone(5000L)
-                            delay(2500L)
-                            BotGuardTokenGenerator.preWarm(newSessionId)
-                        }
-                    }
                 }
+                hasEmitted = true
             }
     }
 

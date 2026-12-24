@@ -17,10 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.flow.StateFlow
 import re.muwmix.yuma.constants.FloatingToolbarHorizontalPadding
+import re.muwmix.yuma.playback.video.YouTubeVideoSessions
 import re.muwmix.yuma.ui.component.LikeBurstState
 import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
 import re.muwmix.yuma.ui.player.player_0.scoped.FullPlayerVisualState
@@ -66,6 +68,16 @@ internal fun UnifiedPlayerSheetLayers(
 ) {
     val density = LocalDensity.current.density
 
+    val isVideoActive by remember {
+        derivedStateOf {
+            val session = YouTubeVideoSessions.showing
+            session != null &&
+                session.hasFrame &&
+                session.failures == 0 &&
+                expansionFractionProvider() > 0.95f
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -82,6 +94,7 @@ internal fun UnifiedPlayerSheetLayers(
                 expansionFractionProvider = expansionFractionProvider,
                 lyricsFractionProvider = lyricsFractionProvider,
                 queueFractionProvider = queueFractionProvider,
+                isVideoActive = isVideoActive,
                 onColorsExtracted = { vibrant, darkMuted, gradient ->
                     onAction(PlayerAction.UpdateColors(vibrant, darkMuted, gradient))
                 },
@@ -124,7 +137,7 @@ internal fun UnifiedPlayerSheetLayers(
         }
 
         if (hasTrack) {
-            val isFullPlayerMounted by remember {
+            val isFullPlayerPlaced = remember {
                 derivedStateOf { expansionFractionProvider() > 0.005f }
             }
 
@@ -134,47 +147,50 @@ internal fun UnifiedPlayerSheetLayers(
                 }
             }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val lyricsFraction = lyricsFractionProvider().coerceIn(0f, 1f)
-                            val expansionFraction = expansionFractionProvider().coerceIn(0f, 1f)
-                            val controlsProgress = FastOutSlowInEasing.transform(
-                                ((expansionFraction - 0.25f) / 0.55f).coerceIn(0f, 1f)
-                            )
-
-                            alpha = controlsProgress * (1f - lyricsFraction)
-
-                            translationY = if (expansionFraction <= 0.005f) {
-                                10000f
-                            } else {
-                                (1f - controlsProgress) * (32f * density) -
-                                        (200f * density * lyricsFraction)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, placeable.height) {
+                            if (isFullPlayerPlaced.value) {
+                                placeable.place(0, 0)
                             }
                         }
-                ) {
-                    FullPlayer(
-                        state = state,
-                        canvasState = canvasState,
-                        playbackProgress = playbackProgress,
-                        updateState = updateState,
-                        slideOffset = expansionFractionProvider,
-                        onCollapseClick = onCollapseClick,
-                        onAction = onAction,
-                        onSeek = onSeek,
-                        onBackgroundStyleChanged = onBackgroundStyleChanged,
-                        onOpenSettingsMenu = onOpenSettingsMenu,
-                        onOpenQueue = onOpenQueue,
-                        onSeekStarted = onSeekStarted,
-                        lyricsFractionProvider = lyricsFractionProvider,
-                        queueFractionProvider = queueFractionProvider,
-                        isVisible = isFullPlayerVisible,
-                        likeBurst = likeBurst,
-                        onBadgeClick = onBadgeClick,
-                        onMoreButtonBoundsChanged = onMoreButtonBoundsChanged,
-                    )
-                }
+                    }
+                    .graphicsLayer {
+                        val lyricsFraction = lyricsFractionProvider().coerceIn(0f, 1f)
+                        val expansionFraction = expansionFractionProvider().coerceIn(0f, 1f)
+                        val controlsProgress = FastOutSlowInEasing.transform(
+                            ((expansionFraction - 0.25f) / 0.55f).coerceIn(0f, 1f)
+                        )
+
+                        alpha = controlsProgress * (1f - lyricsFraction)
+                        translationY = (1f - controlsProgress) * (32f * density) -
+                                (200f * density * lyricsFraction)
+                    }
+            ) {
+                FullPlayer(
+                    state = state,
+                    canvasState = canvasState,
+                    playbackProgress = playbackProgress,
+                    updateState = updateState,
+                    slideOffset = expansionFractionProvider,
+                    onCollapseClick = onCollapseClick,
+                    onAction = onAction,
+                    onSeek = onSeek,
+                    onBackgroundStyleChanged = onBackgroundStyleChanged,
+                    onOpenSettingsMenu = onOpenSettingsMenu,
+                    onOpenQueue = onOpenQueue,
+                    onSeekStarted = onSeekStarted,
+                    lyricsFractionProvider = lyricsFractionProvider,
+                    queueFractionProvider = queueFractionProvider,
+                    isVisible = isFullPlayerVisible,
+                    likeBurst = likeBurst,
+                    onBadgeClick = onBadgeClick,
+                    onMoreButtonBoundsChanged = onMoreButtonBoundsChanged,
+                )
+            }
 
 
             val isLyricsMounted by remember {

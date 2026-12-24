@@ -23,6 +23,7 @@ import re.muwmix.yuma.constants.EnableLosslessKey
 import re.muwmix.yuma.constants.FlacDownloadQualityKey
 import re.muwmix.yuma.constants.FlacQuality
 import re.muwmix.yuma.constants.FlacStreamingQualityKey
+import re.muwmix.yuma.constants.LosslessOnlyModeKey
 import re.muwmix.yuma.constants.LowDataModeKey
 import re.muwmix.yuma.constants.MemoryCacheToggleKey
 import re.muwmix.yuma.constants.PauseOnDeviceMuteKey
@@ -32,15 +33,13 @@ import re.muwmix.yuma.constants.QobuzAppIdKey
 import re.muwmix.yuma.constants.QobuzAppSecretKey
 import re.muwmix.yuma.constants.QobuzConnectedEmailKey
 import re.muwmix.yuma.constants.QobuzUserAuthTokenKey
+import re.muwmix.yuma.constants.AutoPlayVideoModeKey
 import re.muwmix.yuma.constants.SkipSilenceKey
 import re.muwmix.yuma.constants.StopMusicOnTaskClearKey
 import re.muwmix.yuma.constants.TransitionMode
-import re.muwmix.yuma.constants.AutoPlayVideoModeKey
 import re.muwmix.yuma.constants.VideoKeepScreenOnKey
 import re.muwmix.yuma.constants.VideoQuality
 import re.muwmix.yuma.constants.VideoQualityKey
-import re.muwmix.yuma.constants.VideoResizeMode
-import re.muwmix.yuma.constants.VideoResizeModeKey
 import re.muwmix.yuma.constants.WakelockKey
 import re.muwmix.yuma.constants.YouTubeVideoEnabledKey
 import re.muwmix.yuma.viewmodels.QobuzLoginError
@@ -64,6 +63,7 @@ internal object PlayerContract {
     val AutomixEnabled = AutomixEnabledKey
     val AutomixTransitionDuration = AutomixTransitionDurationKey
     val EnableLossless = EnableLosslessKey
+    val LosslessOnlyMode = LosslessOnlyModeKey
     val MemoryCacheToggle = MemoryCacheToggleKey
     val DownloadLocationUri = DownloadLocationUriKey
     val QobuzAppId = QobuzAppIdKey
@@ -75,6 +75,7 @@ internal object PlayerContract {
 @Immutable
 data class PlayerSettingsUiState(
     val playbackSource: PlaybackSource = PlaybackSource.YT_MUSIC,
+    val losslessOnlyMode: Boolean = false,
     val flacStreamingQuality: FlacQuality = FlacQuality.CD,
     val flacDownloadQuality: FlacQuality = FlacQuality.HI_RES,
     val audioQuality: AudioQuality = AudioQuality.AUTO,
@@ -103,8 +104,7 @@ data class PlayerSettingsUiState(
     val qobuzLoginError: QobuzLoginError? = null,
     val youtubeVideoEnabled: Boolean = true,
     val videoQuality: VideoQuality = VideoQuality.AUTO,
-    val videoResizeMode: VideoResizeMode = VideoResizeMode.FIT,
-    val autoPlayVideoMode: Boolean = false,
+    val autoPlayVideoMode: Boolean = true,
     val videoKeepScreenOn: Boolean = true,
 )
 
@@ -114,6 +114,7 @@ data class PlayerSettingsUiActions(
     val onNavigateHome: () -> Unit = {},
     val onPlaybackSourceChange: (PlaybackSource) -> Unit = {},
     val onEnableLosslessChange: (Boolean) -> Unit = {},
+    val onLosslessOnlyModeChange: (Boolean) -> Unit = {},
     val onFlacStreamingQualityChange: (FlacQuality) -> Unit = {},
     val onFlacDownloadQualityChange: (FlacQuality) -> Unit = {},
     val onAudioQualityChange: (AudioQuality) -> Unit = {},
@@ -143,7 +144,6 @@ data class PlayerSettingsUiActions(
     val onTransitionsClick: () -> Unit = {},
     val onYoutubeVideoEnabledChange: (Boolean) -> Unit = {},
     val onVideoQualityChange: (VideoQuality) -> Unit = {},
-    val onVideoResizeModeChange: (VideoResizeMode) -> Unit = {},
     val onAutoPlayVideoModeChange: (Boolean) -> Unit = {},
     val onVideoKeepScreenOnChange: (Boolean) -> Unit = {},
 )

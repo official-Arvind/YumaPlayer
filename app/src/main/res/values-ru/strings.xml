@@ -39,6 +39,7 @@
     <string name="search">Поиск</string>
     <string name="search_yt_music">Поиск на YouTube Music…</string>
     <string name="search_library">Поиск в библиотеке…</string>
+    <string name="search_suggested_songs">Рекомендованные треки</string>
     <string name="filter_library">Библиотека</string>
     <string name="filter_liked">Понравившиеся</string>
     <string name="filter_downloaded">Скачанные</string>
@@ -316,6 +317,8 @@
     <string name="disable_blur_desc">Убрать эффекты размытия во всем приложении</string>
     <string name="blur_nav_bar">Размытие интерфейса</string>
     <string name="blur_nav_bar_desc">Размывать контент под панелью навигации, строкой поиска и панелями</string>
+    <string name="transition_blur">Размытие переходов</string>
+    <string name="transition_blur_desc">Мягкое размытие уходящего экрана при навигации</string>
     <string name="blur_radius">Сила размытия</string>
     <string name="blur_radius_desc">Настройка силы размытия фона парящих панелей</string>
     <string name="player">Плеер</string>
@@ -737,6 +740,7 @@
     <string name="splash_shape_preference_desc">Выбор формы созвездия при запуске</string>
     <string name="splash_shape_logo">Логотип</string>
     <string name="splash_shape_bolt">Молния</string>
+    <string name="splash_shape_ring">Круг</string>
     <string name="splash_shape_random">Чередовать</string>
     <string name="blur_intensity">Сила размытия</string>
     <string name="blur_intensity_value">%1$d dp</string>
@@ -744,6 +748,7 @@
     <string name="playback_requires_youtube_music_confirmation">Подтвердите воспроизведение в YouTube Music, потом вернитесь в Yuma.</string>
     <string name="playback_login_refresh_required">Обновить вход в YouTube Music</string>
     <string name="playback_requires_youtube_music_login_refresh">Обновите ваш вход в YouTube Music, потом вернитесь в Yuma.</string>
+    <string name="track_skipped_no_match">Совпадение на YouTube не найдено</string>
     <string name="internet">Интернет</string>
     <string name="internet_warning_title">Предупреждение об безопасности и использовании</string>
     <string name="internet_warning_doh">DNS через HTTPS работает только в том случае, если в вашей стране заблокирован YouTube. Если YouTube активно блокирует ваш регион, рассмотрите возможность использования прокси-сервера или VPN.</string>
@@ -816,7 +821,7 @@
     <string name="spotify_recently_played">Недавно прослушано</string>
     <string name="spotify_frequently_listened">Часто слушаете</string>
     <string name="spotify_sync_likes">Синхронизация лайков Spotify</string>
-    <string name="spotify_sync_likes_desc">Сохранять лайки в медиатеку Spotify</string>
+    <string name="spotify_sync_likes_desc">Сохранять лайки в медиатеку Spotify. Синхронизация с YouTube Music настраивается отдельно.</string>
     <string name="spotify_sync_likes_disabled_hint">Включите «Синхронизация лайков Spotify» в настройках, чтобы сохранять лайки в Spotify</string>
     <string name="spotify_sp_dc">sp_dc</string>
     <string name="spotify_login_via_token">Войти по токену</string>
@@ -1003,6 +1008,8 @@
     <string name="font_preference_desc">Выберите источник шрифта приложения</string>
     <string name="custom_order">Свой порядок</string>
     <string name="enable_lossless">Включить Lossless</string>
+    <string name="lossless_only_mode">Только FLAC</string>
+    <string name="lossless_only_mode_desc">Не переключаться на сжатый звук, если FLAC недоступен</string>
     <string name="onboarding_community_title">Оставайтесь на связи</string>
     <string name="download_complete">Загрузка завершена</string>
     <string name="local_files">Локальные файлы</string>
@@ -1039,6 +1046,11 @@
     <string name="your_collection">Ваша коллекция</string>
     <string name="tap_to_cancel">Нажмите, чтобы отменить</string>
     <string name="spotify_new_releases">Новые релизы</string>
+    <string name="spotify_dynamic_mix">Подобрано для вас</string>
+    <string name="spotify_time_morning">Утренний микс</string>
+    <string name="spotify_time_day">Дневной микс</string>
+    <string name="spotify_time_evening">Вечерний микс</string>
+    <string name="spotify_time_night">Ночной микс</string>
     <string name="discord_login_description">Подключите Discord через OAuth, чтобы Yuma мог публиковать Rich Presence.</string>
     <string name="player_settings">Настройки плеера</string>
     <string name="app_icon_change_failed">Не удалось сменить значок приложения</string>
@@ -1238,6 +1250,8 @@
     <string name="player_background_style_v8_v9_desc">Недоступно для стилей плеера V8 и V9</string>
     <string name="codec_info">Сведения о кодеке</string>
     <string name="translate_lyrics_desc">Перевести кешированный текст через ИИ или переводчик</string>
+    <string name="auto_translate_lyrics">Автоперевод текста</string>
+    <string name="auto_translate_lyrics_desc">Автоматически переводить текст при запуске трека</string>
     <string name="ambient_glow_desc">Мягкое неоновое свечение вокруг карточки плеера</string>
     <string name="collapse_player">Свернуть плеер</string>
     <string name="account_integrations_summary">Discord, Last.fm, Libre.fm, ListenBrainz</string>
@@ -1294,6 +1308,11 @@
     <string name="full_player_tutorial_more_desc">Нажмите сюда, чтобы открыть меню и визуальные эффекты</string>
     <string name="full_player_tutorial_visuals_title">Интерфейс и оформление</string>
     <string name="full_player_tutorial_visuals_desc">Здесь настраиваются размытие, свечение и стиль фона</string>
+    <string name="full_player_tutorial_skip">Пропустить</string>
+    <string name="full_player_tutorial_lyrics_title">Свайп вверх слева</string>
+    <string name="full_player_tutorial_lyrics_desc">Проведите вверх в левой части экрана, чтобы открыть текст песни</string>
+    <string name="full_player_tutorial_queue_title">Свайп вверх справа</string>
+    <string name="full_player_tutorial_queue_desc">Проведите вверх в правой части экрана, чтобы открыть очередь</string>
     <string name="instant_playback">Мгновенное воспроизведение</string>
     <string name="spotify_top_tracks">Топ треков</string>
     <string name="font_preference">Шрифт</string>
@@ -1480,6 +1499,19 @@
     <string name="secondary_color_style">Вторичный</string>
     <string name="enable_swipe_thumbnail">Включить смену песни перелистыванием</string>
     <string name="swipe_song_to_add">Смахните песню влево для добавления в очередь или вправо, чтобы сделать её следующей</string>
+    <string name="swipe_right_action">Свайп вправо</string>
+    <string name="swipe_left_action">Свайп влево</string>
+    <string name="swipe_action_play_next_short">Далее</string>
+    <string name="swipe_action_queue_short">Очередь</string>
+    <string name="swipe_action_playlist_short">Плейлист</string>
+    <string name="swipe_action_like_short">Лайк</string>
+    <string name="swipe_action_unlike_short">Убрать</string>
+    <string name="swipe_action_download_short">Скачать</string>
+    <string name="swipe_action_remove_download_short">Удалить</string>
+    <string name="playing_next">Будет играть далее</string>
+    <string name="playing_next_format">Далее: %1$s</string>
+    <string name="added_to_queue">Добавлено в очередь</string>
+    <string name="added_to_queue_format">В очереди: %1$s</string>
     <string name="lyrics_click_change">Изменить текст песни по нажатию</string>
     <string name="lyrics_auto_scroll">Авто-прокрутка текста</string>
     <string name="lyrics_text_size">Размер текста песни</string>
@@ -1727,6 +1759,8 @@
     <string name="quick_picks_hero_roll_result">Твой трек</string>
     <string name="monochrome_config_subtitle">Поддерживает только стриминг FLAC. Скачивание файлов FLAC требует Qobuz.</string>
     <string name="monochrome_streaming_notice">Monochrome поддерживает только стриминг FLAC. Для скачивания файлов FLAC необходимо настроить Qobuz.</string>
+    <string name="monochrome_captcha_title">Проверка соединения</string>
+    <string name="monochrome_captcha_subtitle">Пройдите проверку, чтобы продолжить воспроизведение lossless.</string>
 
     <!-- Audio Pass -->
     <string name="audiopass_hub_title">Audio Pass</string>
@@ -1997,4 +2031,5 @@
     <string name="hero_label_yearly_rewrap">Итоги года</string>
     <string name="hero_action_open_recap">Открыть итоги</string>
     <string name="hero_action_view">Открыть</string>
+    <string name="video_mode_no_video">Для этого трека нет видео</string>
 </resources>

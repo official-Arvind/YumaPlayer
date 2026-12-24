@@ -45,12 +45,12 @@ import re.muwmix.yuma.utils.isLocalMediaId
 import timber.log.Timber
 
 internal fun MusicService.kickOffUpcomingTrackAnalysis(currentIndex: Int) {
-    if (!(automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
-    upcomingAnalysisDebounceJob?.cancel()
-    upcomingAnalysisDebounceJob = scope.launch {
+    if (!(crossfadeState.automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
+    crossfadeState.upcomingAnalysisDebounceJob?.cancel()
+    crossfadeState.upcomingAnalysisDebounceJob = scope.launch {
         delay(2_500L)
         if (!isPlayerInitialized()) return@launch
-        if (!(automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return@launch
+        if (!(crossfadeState.automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return@launch
         val activeIndex = player.currentMediaItemIndex
         val nextIndex = player.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET || nextIndex !in 0 until player.mediaItemCount) return@launch
@@ -99,7 +99,7 @@ internal fun MusicService.registerCacheListenersForMediaItem(mediaItem: MediaIte
 }
 
 internal fun MusicService.checkTrackCacheReadiness(mediaItem: MediaItem?) {
-    if (mediaItem == null || !(automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
+    if (mediaItem == null || !(crossfadeState.automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
     val mediaId = mediaItem.mediaId.ifBlank { mediaItem.metadata?.id.orEmpty() }
     if (mediaId.isBlank() || TrackAnalyzer.hasCached(mediaId)) return
 
@@ -109,7 +109,7 @@ internal fun MusicService.checkTrackCacheReadiness(mediaItem: MediaItem?) {
 }
 
 internal fun MusicService.recheckCacheReadinessForCurrentAndNext() {
-    if (!isPlayerInitialized() || !(automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
+    if (!isPlayerInitialized() || !(crossfadeState.automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
     val currentItem = player.currentMediaItem
     registerCacheListenersForMediaItem(currentItem)
     checkTrackCacheReadiness(currentItem)
@@ -135,33 +135,29 @@ internal fun MusicService.unregisterAllCacheListeners() {
 }
 
 internal fun MusicService.kickOffTrackAnalysis(mediaItem: MediaItem?) {
-    if (mediaItem == null || !(automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
+    if (mediaItem == null || !(crossfadeState.automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
     val mediaId = mediaItem.mediaId.ifBlank { mediaItem.metadata?.id.orEmpty() }
     kickOffTrackAnalysis(mediaId, mediaItem)
 }
 
 internal fun MusicService.kickOffTrackAnalysis(mediaId: String, mediaItem: MediaItem? = null) {
-    if (mediaId.isBlank() || !(automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
+    if (mediaId.isBlank() || !(crossfadeState.automixEnabled || transitionMode == TransitionMode.CROSSMIX)) return
     if (SpotifyPlaceholders.isPlaceholder(mediaId)) return
     if (TrackAnalyzer.shouldThrottleKickOff(mediaId)) return
 
     val currentId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
     val currentDurationMs =
         if (currentId == mediaId) runCatching { player.duration }.getOrDefault(0L) else 0L
-    val playlistDurations: Map<String, Double> = if (currentDurationMs > 0L) {
-        emptyMap()
-    } else {
-        runCatching {
-            buildMap {
-                for (i in 0 until player.mediaItemCount) {
-                    val item = player.getMediaItemAt(i)
-                    val id = item.mediaId.ifBlank { item.metadata?.id.orEmpty() }
-                    val seconds = item.metadata?.duration?.takeIf { it > 0 }?.toDouble()
-                    if (id.isNotBlank() && seconds != null) put(id, seconds)
-                }
+    val playlistDurations: Map<String, Double> = runCatching {
+        buildMap {
+            for (i in 0 until player.mediaItemCount) {
+                val item = player.getMediaItemAt(i)
+                val id = item.mediaId.ifBlank { item.metadata?.id.orEmpty() }
+                val seconds = item.metadata?.duration?.takeIf { it > 0 }?.toDouble()
+                if (id.isNotBlank() && seconds != null) put(id, seconds)
             }
-        }.getOrDefault(emptyMap())
-    }
+        }
+    }.getOrDefault(emptyMap())
 
     val service = this
     ioScope.launch {

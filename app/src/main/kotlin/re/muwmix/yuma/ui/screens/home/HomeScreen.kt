@@ -33,6 +33,7 @@ import re.muwmix.yuma.R
 import re.muwmix.yuma.home.HomeAction
 import re.muwmix.yuma.home.HomeScreenState
 import re.muwmix.yuma.ui.component.LocalMenuState
+import re.muwmix.yuma.ui.component.YumaMood
 import re.muwmix.yuma.ui.component.rememberRevealSeenState
 import re.muwmix.yuma.ui.screens.home.HomeContent
 import re.muwmix.yuma.ui.screens.home.HomeStatePane
@@ -56,7 +57,7 @@ fun HomeScreen(
 
     val lazyListState = rememberLazyListState()
     val forgottenFavoritesGridState = rememberLazyGridState()
-    val revealSeenState = rememberRevealSeenState()
+    val revealSeenState = rememberRevealSeenState(autoCompleteFirstPass = false)
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val homeBackStackEntry = remember(lifecycleOwner, navController) {
@@ -88,12 +89,6 @@ fun HomeScreen(
             if (continuation != null) {
                 viewModel.onAction(HomeAction.LoadMore(continuation))
             }
-        }
-    }
-
-    LaunchedEffect(uiState?.forgottenFavorites) {
-        if (uiState != null) {
-            forgottenFavoritesGridState.scrollToItem(0)
         }
     }
 
@@ -139,6 +134,7 @@ fun HomeScreen(
                     messageResId = R.string.no_results_found,
                     actionResId = R.string.retry,
                     onAction = { viewModel.onAction(HomeAction.Refresh) },
+                    mood = YumaMood.NoMusic,
                 )
             }
 
@@ -148,6 +144,12 @@ fun HomeScreen(
                     messageResId = state.messageResId,
                     actionResId = R.string.retry,
                     onAction = { viewModel.onAction(HomeAction.Refresh) },
+                    mood =
+                        if (state.messageResId == R.string.error_no_internet) {
+                            YumaMood.NoInternet
+                        } else {
+                            YumaMood.Oops
+                        },
                 )
             }
 

@@ -20,6 +20,7 @@ import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.IBinder
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -36,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,11 +46,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import re.muwmix.yuma.app.init.SplashGate
@@ -129,6 +131,7 @@ class MusicServiceLifecycle(
         fun updateAudioOffload(enabled: Boolean)
 
         val currentSong: StateFlow<Song?>
+        val isCurrentSongLiked: StateFlow<Boolean>
         val currentMediaMetadata: MutableStateFlow<MediaMetadata?>
         val currentFormat: Flow<FormatEntity?>
         fun updateNotification()
@@ -181,13 +184,17 @@ class MusicServiceLifecycle(
         fun clearQueuePersistenceFiles()
         fun triggerServerQueueSyncOnStartup()
         suspend fun saveQueueToStorage()
+        fun captureQueueSaveAction(): (suspend () -> Unit)?
 
         fun startForegroundPlaybackService(): Boolean
         fun stopForegroundService()
         fun stopSelfService()
+        fun pauseAllPlayersAndStopSelfService()
         fun startSelfService()
         fun registerBluetoothReceiver(receiver: BroadcastReceiver)
         fun unregisterBluetoothReceiver(receiver: BroadcastReceiver)
+        fun registerBecomingNoisyReceiver(receiver: BroadcastReceiver)
+        fun unregisterBecomingNoisyReceiver(receiver: BroadcastReceiver)
         fun hasBluetoothConnectPermission(): Boolean
         fun acquireWakeLock()
         fun releaseWakeLock()
@@ -294,6 +301,28 @@ class MusicServiceLifecycle(
         if (!bluetoothReceiverRegistered) return
         delegate.unregisterBluetoothReceiver(bluetoothReceiver)
         bluetoothReceiverRegistered = false
+    }
+
+    private var isBecomingNoisyRegistered = false
+    private val becomingNoisyReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                    delegate.player.pause()
+                }
+            }
+        }
+
+    fun registerBecomingNoisyReceiver() {
+        if (isBecomingNoisyRegistered) return
+        delegate.registerBecomingNoisyReceiver(becomingNoisyReceiver)
+        isBecomingNoisyRegistered = true
+    }
+
+    fun unregisterBecomingNoisyReceiver() {
+        if (!isBecomingNoisyRegistered) return
+        delegate.unregisterBecomingNoisyReceiver(becomingNoisyReceiver)
+        isBecomingNoisyRegistered = false
     }
 
     fun updateWakeLock() {
@@ -424,7 +453,9 @@ class MusicServiceLifecycle(
             }
         }
 
-        delegate.currentSong.collect(scope) { song ->
+        delegate.currentSong
+            .debounce(500)
+            .collect(scope) { song ->
             delegate.updateNotification()
             delegate.dispatchDiscordSync(
                 reason =
@@ -438,6 +469,14 @@ class MusicServiceLifecycle(
                 delegate.ensurePresenceManager()
             }
         }
+
+        delegate.isCurrentSongLiked
+            .drop(1)
+            .collect(scope) {
+                if (delegate.currentSong.value != null) {
+                    delegate.updateNotification()
+                }
+            }
 
         combine(
             delegate.currentMediaMetadata.distinctUntilChangedBy { it?.id },
@@ -695,7 +734,7 @@ class MusicServiceLifecycle(
         scope.launch {
             while (isActive) {
                 delay(if (delegate.player.isPlaying) 10.seconds else 30.seconds)
-                val shouldSave = withContext(Dispatchers.IO) { delegate.dataStore.get(PersistentQueueKey, true) }
+                val shouldSave = delegate.dataStore.get(PersistentQueueKey, true)
                 if (shouldSave && delegate.player.mediaItemCount > 0) {
                     delegate.saveQueueToStorage()
                 }
@@ -734,17 +773,7 @@ class MusicServiceLifecycle(
         } catch (_: Exception) {
         }
         try {
-            if (delegate.dataStore.get(PersistentQueueKey, true) && delegate.player.mediaItemCount > 0) {
-                val saved = runBlocking {
-                    withTimeoutOrNull(1_500L) {
-                        delegate.saveQueueToStorage()
-                        true
-                    } == true
-                }
-                if (!saved) {
-                    Timber.tag("MusicServiceLifecycle").w("Timed out saving queue in onDestroy after 1500ms")
-                }
-            }
+            persistQueueSnapshotAsync(captureQueueSaveIfPersistent(delegate.player))
         } catch (e: Exception) {
             Timber.tag("MusicServiceLifecycle").w(e, "Failed to save queue in onDestroy")
         }
@@ -774,10 +803,6 @@ class MusicServiceLifecycle(
         val player = delegate.player
         if (player.mediaItemCount > 0 && player.currentMediaItem != null) {
             delegate.updateCurrentMediaMetadata(player.currentMetadata)
-            scope.launch {
-                delay(50)
-                delegate.updateNotification()
-            }
         }
         return result
     }
@@ -792,6 +817,44 @@ class MusicServiceLifecycle(
         cancelIdleStop()
     }
 
+    private fun captureQueueSaveIfPersistent(player: Player): (suspend () -> Unit)? =
+        if (delegate.dataStore.get(PersistentQueueKey, true) && player.mediaItemCount > 0) {
+            delegate.captureQueueSaveAction()
+        } else {
+            null
+        }
+
+    private fun persistQueueSnapshotAsync(
+        saveAction: (suspend () -> Unit)?,
+        onCompleteOnMain: (() -> Unit)? = null,
+    ) {
+        if (saveAction == null) {
+            onCompleteOnMain?.invoke()
+            return
+        }
+        queuePersistenceScope.launch {
+            try {
+                val saved = withTimeoutOrNull(1_500L) {
+                    saveAction()
+                    true
+                } == true
+                if (!saved) {
+                    Timber.tag("MusicServiceLifecycle").w("Timed out saving queue in onTaskRemoved after 1500ms")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag("MusicServiceLifecycle").w(e, "Failed to save queue in onTaskRemoved")
+            } finally {
+                if (onCompleteOnMain != null) {
+                    withContext(Dispatchers.Main) {
+                        onCompleteOnMain()
+                    }
+                }
+            }
+        }
+    }
+
     fun onTaskRemoved(rootIntent: Intent?) {
         val stopMusicOnTaskClearEnabled = delegate.dataStore.get(StopMusicOnTaskClearKey, false)
 
@@ -802,13 +865,22 @@ class MusicServiceLifecycle(
 
             if (PlaybackConstants.shouldStopServiceOnTaskRemoved(stopMusicOnTaskClearEnabled, isHostSessionActive, isPlaybackInactive)) {
                 if (stopMusicOnTaskClearEnabled) {
+                    val saveAction = captureQueueSaveIfPersistent(player)
                     delegate.setDiscordServiceStopping(true)
                     delegate.dispatchDiscordSync(
                         reason = "task_removed_stop_music_on_task_clear",
                         force = true,
                     )
-                    runCatching { delegate.stopAndClearPlaybackSession(clearPersistentState = true) }
-                    stopForegroundAndSelf()
+                    runCatching { delegate.cancelPlayerCrossfade(resetVolume = true, resetPauseAtEnd = true) }
+                    runCatching { player.pause() }
+                    runCatching { player.stop() }
+                    cancelIdleStop()
+                    delegate.stopForegroundService()
+                    hasCalledStartForeground = false
+                    persistQueueSnapshotAsync(saveAction) {
+                        runCatching { delegate.pauseAllPlayersAndStopSelfService() }
+                        delegate.stopSelfService()
+                    }
                     return
                 }
 
@@ -825,17 +897,7 @@ class MusicServiceLifecycle(
                 }
             }
 
-            if (delegate.dataStore.get(PersistentQueueKey, true) && player.mediaItemCount > 0) {
-                val saved = runBlocking {
-                    withTimeoutOrNull(1_500L) {
-                        delegate.saveQueueToStorage()
-                        true
-                    } == true
-                }
-                if (!saved) {
-                    Timber.tag("MusicServiceLifecycle").w("Timed out saving queue in onTaskRemoved after 1500ms")
-                }
-            }
+            persistQueueSnapshotAsync(captureQueueSaveIfPersistent(player))
         } catch (_: Exception) {
         }
     }
@@ -869,7 +931,14 @@ class MusicServiceLifecycle(
         val player = delegate.player
         when (intent?.action) {
             "re.muwmix.yuma.WIDGET_PLAY_PAUSE" -> {
-                if (player.isPlaying) player.pause() else player.play()
+                if (player.isPlaying) {
+                    player.pause()
+                } else {
+                    if (player.playbackState == Player.STATE_IDLE) {
+                        player.prepare()
+                    }
+                    player.play()
+                }
             }
 
             "re.muwmix.yuma.WIDGET_SKIP_NEXT" -> {
@@ -902,5 +971,9 @@ class MusicServiceLifecycle(
             ensureStartedAsForeground()
         }
         callSuper(keepInForeground)
+    }
+
+    private companion object {
+        val queuePersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

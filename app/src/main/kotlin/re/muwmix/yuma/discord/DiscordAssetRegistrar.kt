@@ -11,8 +11,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import re.muwmix.yuma.BuildConfig
+import re.muwmix.yuma.network.SharedHttpClients
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -25,7 +25,7 @@ object DiscordAssetRegistrar {
     private const val TAG = "DiscordAssetRegistrar"
     private const val API_BASE = "https://discord.com/api/v10"
 
-    private val client = OkHttpClient()
+    private val client = SharedHttpClients.newOkHttpClient()
     private val cache = ConcurrentHashMap<String, String>()
     private val mutex = Mutex()
 
@@ -209,18 +209,19 @@ object DiscordAssetRegistrar {
                 .post(body)
                 .build()
 
-        val response = client.newCall(request).execute()
-        val responseBody = response.body?.string() ?: return null
+        client.newCall(request).execute().use { response ->
+            val responseBody = response.body?.string() ?: return null
 
-        if (!response.isSuccessful) {
-            Timber.tag(TAG).w("external-assets API error %d: %s", response.code, responseBody)
-            return null
+            if (!response.isSuccessful) {
+                Timber.tag(TAG).w("external-assets API error %d: %s", response.code, responseBody)
+                return null
+            }
+
+            val arr = JSONArray(responseBody)
+            if (arr.length() == 0) return null
+            val obj = arr.getJSONObject(0)
+            return obj.optString("external_asset_path", null)
         }
-
-        val arr = JSONArray(responseBody)
-        if (arr.length() == 0) return null
-        val obj = arr.getJSONObject(0)
-        return obj.optString("external_asset_path", null)
     }
 
     private suspend fun registerExternalBatch(
@@ -244,17 +245,18 @@ object DiscordAssetRegistrar {
                     .build()
 
             try {
-                val response = client.newCall(request).execute()
-                val responseBody = response.body?.string() ?: return@withContext urls.map { null }
+                client.newCall(request).execute().use { response ->
+                    val responseBody = response.body?.string() ?: return@withContext urls.map { null }
 
-                if (!response.isSuccessful) {
-                    Timber.tag(TAG).w("external-assets API error %d: %s", response.code, responseBody)
-                    return@withContext urls.map { null }
-                }
+                    if (!response.isSuccessful) {
+                        Timber.tag(TAG).w("external-assets API error %d: %s", response.code, responseBody)
+                        return@withContext urls.map { null }
+                    }
 
-                val arr = JSONArray(responseBody)
-                return@withContext (0 until arr.length()).map { i ->
-                    arr.getJSONObject(i).optString("external_asset_path", null)
+                    val arr = JSONArray(responseBody)
+                    return@withContext (0 until arr.length()).map { i ->
+                        arr.getJSONObject(i).optString("external_asset_path", null)
+                    }
                 }
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "external-assets API call failed")

@@ -7,6 +7,7 @@
 package re.muwmix.yuma.ui.player.player_0
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -37,13 +38,23 @@ internal fun PlayerCanvasArtworkHost(
 ) {
     val sharedController = LocalCanvasPlaybackController.current
     val canvasGlassState = LocalCanvasGlassState.current
+    DisposableEffect(canvasGlassState) {
+        onDispose { canvasGlassState?.discard() }
+    }
     val ambientColors = LocalAmbientColors.current
-    val canPlayCanvas by remember(state.isPlaying, state.isImmersiveEnabled, immersiveTransitionAlpha, requireImmersive) {
+    val hasLiveBackdrop = state.isBlurBackgroundEnabled || state.isLiveBackgroundEnabled
+    val canPlayCanvas by remember(
+        state.isPlaying,
+        state.isImmersiveEnabled,
+        hasLiveBackdrop,
+        immersiveTransitionAlpha,
+        requireImmersive,
+    ) {
         derivedStateOf {
             state.isPlaying &&
-                lyricsFractionProvider() < 0.05f &&
-                queueFractionProvider() <= 0.80f &&
-                (!requireImmersive || (state.isImmersiveEnabled && immersiveTransitionAlpha > 0.05f))
+                (hasLiveBackdrop ||
+                    (lyricsFractionProvider() < 0.05f && queueFractionProvider() <= 0.80f)) &&
+                (!requireImmersive || (state.isImmersiveEnabled && (hasLiveBackdrop || immersiveTransitionAlpha > 0.05f)))
         }
     }
 
@@ -72,7 +83,7 @@ internal fun PlayerCanvasArtworkHost(
                     onReadyChange(ready)
                 },
                 externalController = sharedController,
-                onFrameColors = if (state.isPlaying) {
+                onFrameColors = if (hasLiveBackdrop && state.isPlaying) {
                     ambientColors?.let { it::live }
                 } else {
                     null

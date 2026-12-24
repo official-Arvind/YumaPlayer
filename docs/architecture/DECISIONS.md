@@ -21,6 +21,7 @@ Each record captures the context, decision, rationale, and consequences of a key
 - **[ADR-012](#adr-012-room-persistence-extracted-into-database-module)** — Room Persistence Extracted into `:database` Module
 - **[ADR-013](#adr-013-dual-player-crossfade-engine)** — Dual-Player Crossfade Engine
 - **[ADR-014](#adr-014-playback-monolith-decomposition--subsystem-coordinator-architecture)** — Playback Monolith Decomposition & Subsystem Coordinator Architecture
+- **[ADR-015](#adr-015-youtube-video-subsystem)** — YouTube Video Subsystem (Dual-Player Video, Immersive Layer, OMV Priority & Half-Open Queue)
 
 ---
 
@@ -28,7 +29,7 @@ Each record captures the context, decision, rationale, and consequences of a key
 
 - **Status:** Accepted
 - **Context:** Music players require distinct visual identity, high contrast legibility, and rich motion while maintaining standard Android accessibility.
-- **Decision:** Adopt Material 3 Expressive principles as the foundation for Yuma Design System (YDS 2.2). Customize shapes (squircled corners, custom radii), elevation, and expressive motion curves.
+- **Decision:** Adopt Material 3 Expressive principles as the foundation for Yuma Design System (YDS 2.3). Customize shapes (squircled corners, custom radii), elevation, and expressive motion curves.
 - **Consequences:**
   - *Positive:* Unique music-centric aesthetic, smooth spring animations, unified design tokens.
   - *Negative:* Most UI components should be built through Yuma UI Kit wrappers rather than consuming raw Material 3 components directly.
@@ -165,7 +166,7 @@ Each record captures the context, decision, rationale, and consequences of a key
 
 - **Status:** Accepted
 - **Context:** The Room persistence layer (`MusicDatabase`, entity files under `db/entities/`, universal migration machinery) lived inside `:app` next to UI and playback code, coupling the user library to the composition root's build and lifecycle.
-- **Decision:** Extract persistence into a dedicated `:database` Android library module (`namespace moe.rukamori.archivetune.database`, KSP schema snapshots under `database/schemas/`; current `CURRENT_VERSION = 39` in `MusicDatabase.kt`). `:app` consumes it as a library dependency; entities and migrations evolve behind the module boundary.
+- **Decision:** Extract persistence into a dedicated `:database` Android library module (`namespace re.muwmix.yuma.database`, KSP schema snapshots under `database/schemas/`; current `CURRENT_VERSION = 39` in `MusicDatabase.kt`). `:app` consumes it as a library dependency; entities and migrations evolve behind the module boundary.
 - **Consequences:**
   - *Positive:* Library storage builds and versions independently of UI/playback; schema snapshots are pinned per Room version via KSP.
   - *Negative:* `fallbackToDestructiveMigration` and `UniversalMigration` reconciliation now span a module boundary, so schema mistakes surface as cross-module migration failures (see `LEGACY_WARNING.md` §B2).
@@ -216,4 +217,19 @@ Each record captures the context, decision, rationale, and consequences of a key
 - **Consequences:**
   - *Positive:* Strict SRP compliance, isolation of mutable state into explicit owners, elimination of recursion risks, clear boundaries between service lifecycle and playback engine, significantly reduced cognitive load.
   - *Negative:* Increased file count under `playback/`, requiring disciplined usage of holder interfaces.
+
+---
+
+## ADR-015: YouTube Video Subsystem
+
+- **Status:** Accepted
+- **Context:** Playing Official Music Videos (OMVs) synchronized with high-bitrate audio playback (YouTube Music or FLAC) requires a dedicated video decoder pipeline that does not interrupt `MusicService` audio decks, supports both cover-slot and full-bleed immersive video modes, arbitrates cleanly against Canvas artwork loops, and coordinates with half-open queue/lyrics sheets and live glass backdrops.
+- **Decision:**
+  1. **Dual-Player Video Synchronization:** Isolate video decoding in `YouTubeVideoSession` / `YouTubeVideoSessions` (independent muted `ExoPlayer` on a dedicated `YouTubeVideo` `HandlerThread`), driven by `DriveYouTubeVideo` to track the active audio position, playback rate, and `CounterpartPositionMap` offsets without touching `MusicService` audio decks or `MediaSession`.
+  2. **Immersive Video Layer & Live Backdrop:** Render full-bleed video in `ImmersiveVideoLayer` (and cover-slot video in `VideoCoverOverlay`) via `YouTubeVideoSurface`, sharing `VideoFrameSampler` + fused `analyzeVideoFrame` for letterbox crop stabilization and live ambient backdrop colors, and publishing frames to `LocalCanvasGlassState` (`PlayerCoverGlow`) with mandatory `discard()` on dispose.
+  3. **OMV Priority Over Canvas:** `TrackVideoResolver` (`rememberResolvedTrackVideo` / `LocalResolvedTrackVideo`) resolves OMV counterparts via `MusicVideoResolver` + `MusicVideoMatcher` with a 500ms track-switch debounce. When `ResolvedTrackVideo.hasCandidate` is true, YouTube video takes priority over Canvas artwork loops.
+  4. **Half-Open Queue & Overlay Integration:** `VideoCoverOverlay` and `ImmersiveVideoLayer` observe `queueFractionProvider` and `lyricsFractionProvider` in the draw/derived layer—hiding or pausing the cover/immersive video surface under full-screen lyrics or queue sheets while keeping the surface mounted (`keepAliveForLiveBackdrop`) when live backdrop or blur background is active on the expanded player.
+- **Consequences:**
+  - *Positive:* Lossless/HQ audio remains uninterrupted during video switches, hardware `MediaCodec` overlap is bounded by `YouTubeVideoSessions`, and video ambient/glass effects integrate cleanly with YDS player sheets.
+  - *Negative:* Concurrent audio + video decoding increases memory and decoder pressure during rapid track skipping, requiring strict session linger/eviction rules.
 

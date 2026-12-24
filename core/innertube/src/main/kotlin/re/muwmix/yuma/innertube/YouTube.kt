@@ -7,7 +7,6 @@
 package re.muwmix.yuma.innertube
 
 import io.ktor.client.statement.bodyAsText
-
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import re.muwmix.yuma.innertube.models.AccountChannel
@@ -201,7 +200,15 @@ object YouTube : YouTubeSearchFacade by SearchClient, YouTubePlayerFacade by Pla
     typealias SearchFilter = re.muwmix.yuma.innertube.SearchFilter
     typealias LibraryFilter = re.muwmix.yuma.innertube.LibraryFilter
 
-    suspend fun getMusicVideoCounterpart(videoId: String): Result<re.muwmix.yuma.innertube.musicvideo.MusicVideoCounterpart?> =
+    private val counterpartJson =
+        kotlinx.serialization.json.Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+
+    suspend fun getMusicVideoCounterpart(
+        videoId: String,
+    ): Result<re.muwmix.yuma.innertube.musicvideo.MusicVideoCounterpart?> =
         runCatching {
             val response =
                 innerTube.next(
@@ -216,12 +223,8 @@ object YouTube : YouTubeSearchFacade by SearchClient, YouTubePlayerFacade by Pla
                 )
             val bodyText = response.bodyAsText()
             val rootObj =
-                kotlinx.serialization.json.Json {
-                    ignoreUnknownKeys = true
-                    isLenient = true
-                }.parseToJsonElement(bodyText) as? kotlinx.serialization.json.JsonObject
+                counterpartJson.parseToJsonElement(bodyText) as? kotlinx.serialization.json.JsonObject
                     ?: return@runCatching null
             re.muwmix.yuma.innertube.musicvideo.parseMusicVideoCounterpart(rootObj, videoId)
         }
-
 }

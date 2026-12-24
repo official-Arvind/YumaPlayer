@@ -33,21 +33,26 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.isActive
+import kotlin.math.PI
+import kotlin.math.sin
 import re.muwmix.yuma.constants.SliderStyle
 import re.muwmix.yuma.constants.SliderStyleKey
 import re.muwmix.yuma.ui.theme.LocalDisableAnimations
 import re.muwmix.yuma.utils.rememberEnumPreference
 import kotlin.random.Random
 
-private const val StardustParticleCount = 32
-private const val StardustFrameDelayMs = 33L
+private const val StardustParticleCount = 48
 
 private class StardustDriftParticle(
     var normX: Float,
@@ -56,6 +61,8 @@ private class StardustDriftParticle(
     val vy: Float,
     val radiusScale: Float,
     val alpha: Float,
+    var phase: Float,
+    val twinkleSpeed: Float,
 )
 
 private class StardustDrawCache {
@@ -86,10 +93,12 @@ internal fun PlayerProgressSlider(
     maxRange: Float,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    isPlaying: Boolean = true,
 ) {
     val sliderStyle by rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Stardust)
     val isStardust = sliderStyle == SliderStyle.Stardust
     val disableAnimations = LocalDisableAnimations.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var isPressed by remember { mutableStateOf(false) }
     var isDragged by remember { mutableStateOf(false) }
@@ -110,29 +119,39 @@ internal fun PlayerProgressSlider(
             emptyList()
         } else {
             val rng = Random(42)
+            val twoPi = (2.0 * PI).toFloat()
             List(StardustParticleCount) {
                 StardustDriftParticle(
                     normX = rng.nextFloat(),
                     normY = rng.nextFloat(),
-                    vx = (rng.nextFloat() - 0.5f) * 0.25f,
-                    vy = (rng.nextFloat() - 0.5f) * 0.45f,
+                    vx = (rng.nextFloat() - 0.5f) * 0.08f,
+                    vy = (rng.nextFloat() - 0.5f) * 0.22f,
                     radiusScale = 0.55f + rng.nextFloat() * 0.85f,
                     alpha = 0.30f + rng.nextFloat() * 0.65f,
+                    phase = rng.nextFloat() * twoPi,
+                    twinkleSpeed = 1.8f + rng.nextFloat() * 2.8f,
                 )
             }
         }
     }
     var particleFrame by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(isStardust, disableAnimations) {
-        if (!isStardust || disableAnimations) return@LaunchedEffect
-        while (isActive) {
-            delay(StardustFrameDelayMs)
-            for (i in particles.indices) {
-                val p = particles[i]
-                p.normX = wrapUnit(p.normX + p.vx * 0.033f)
-                p.normY = wrapUnit(p.normY + p.vy * 0.033f)
+    LaunchedEffect(lifecycleOwner, isStardust, disableAnimations, isPlaying) {
+        if (!isStardust || disableAnimations || !isPlaying) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastNanos = 0L
+            while (isActive) {
+                withFrameNanos { nanos ->
+                    val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1e9f).coerceAtMost(0.05f)
+                    lastNanos = nanos
+                    for (i in particles.indices) {
+                        val p = particles[i]
+                        p.normX = wrapUnit(p.normX + p.vx * dt)
+                        p.normY = wrapUnit(p.normY + p.vy * dt)
+                        p.phase += p.twinkleSpeed * dt
+                    }
+                    particleFrame++
+                }
             }
-            particleFrame++
         }
     }
     val stardustCache = remember { StardustDrawCache() }
@@ -264,11 +283,20 @@ internal fun PlayerProgressSlider(
                 ) {
                     stardustCache.activeBrush!!
                 } else {
+                    val brightExcess = ((accentColor.luminance() - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                    val startMul = 0.45f - brightExcess * 0.17f
+                    val midMul = 1f - brightExcess * 0.48f
+                    val endMul = 1f - brightExcess * 0.42f
+                    val endColor = lerp(
+                        lerp(Color.Black, accentColor, endMul),
+                        Color.White,
+                        0.08f * (1f - brightExcess),
+                    )
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0f to lerp(Color.Black, accentColor, 0.45f),
-                            0.60f to accentColor,
-                            1f to lerp(accentColor, Color.White, 0.08f),
+                            0f to lerp(Color.Black, accentColor, startMul),
+                            0.60f to lerp(Color.Black, accentColor, midMul),
+                            1f to endColor,
                         ),
                         startX = 0f,
                         endX = activeWidth,
@@ -314,19 +342,29 @@ internal fun PlayerProgressSlider(
                     val baseParticleRadius = 1.4.dp.toPx()
                     val particleReveal = ((fraction - 0.04f) / 0.25f).coerceIn(0f, 1f)
                     if (particleReveal > 0f) {
+                        val fadePx = trackHeightPx * 1.2f
                         clipRect(left = 0f, top = top, right = fillWidth, bottom = top + trackHeightPx) {
                             for (i in particles.indices) {
                                 val p = particles[i]
-                                drawCircle(
-                                    color = Color.White,
-                                    radius = baseParticleRadius * p.radiusScale,
-                                    center = Offset(p.normX * fillWidth, top + p.normY * trackHeightPx),
-                                    alpha = p.alpha * 0.85f * particleReveal,
-                                )
+                                val px = p.normX * size.width
+                                if (px <= 0f || px >= fillWidth) continue
+                                val leftFade = (px / fadePx).coerceIn(0f, 1f)
+                                val rightFade = ((fillWidth - px) / fadePx).coerceIn(0f, 1f)
+                                val yFade = (p.normY / 0.2f).coerceIn(0f, 1f) * ((1f - p.normY) / 0.2f).coerceIn(0f, 1f)
+                                val twinkle = 0.45f + 0.55f * (0.5f + 0.5f * sin(p.phase))
+                                val a = p.alpha * 0.85f * particleReveal * leftFade * rightFade * yFade * twinkle
+                                if (a > 0.01f) {
+                                    drawCircle(
+                                        color = Color.White,
+                                        radius = baseParticleRadius * p.radiusScale * (0.85f + 0.25f * twinkle),
+                                        center = Offset(px, top + p.normY * trackHeightPx),
+                                        alpha = a,
+                                    )
+                                }
                             }
                         }
                     }
-                    val tipX = (fillWidth.coerceIn(0f, size.width) - trackHeightPx * 0.25f).coerceAtLeast(0f)
+                    val tipX = (fillWidth.coerceIn(0f, size.width) - trackHeightPx * 0.5f).coerceAtLeast(0f)
                     val centerY = size.height / 2f
                     translate(left = tipX, top = centerY) {
                         drawCircle(
@@ -336,7 +374,7 @@ internal fun PlayerProgressSlider(
                         )
                         drawCircle(
                             color = Color.White,
-                            radius = trackHeightPx * 0.28f,
+                            radius = trackHeightPx * 0.32f,
                             center = Offset.Zero,
                         )
                     }

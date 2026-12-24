@@ -38,6 +38,14 @@ data class CounterpartPositionMap(
             val offset = first.sourceStartMs - clamped
             return (first.targetStartMs - offset).coerceAtLeast(0L)
         }
+        for (i in 0 until segments.lastIndex) {
+            val seg = segments[i]
+            val segEnd = seg.sourceStartMs + seg.durationMs
+            val next = segments[i + 1]
+            if (clamped > segEnd && clamped < next.sourceStartMs) {
+                return (seg.targetStartMs + seg.durationMs + (clamped - segEnd)).coerceAtLeast(0L)
+            }
+        }
         val last = segments.last()
         val delta = clamped - (last.sourceStartMs + last.durationMs)
         return (last.targetStartMs + last.durationMs + delta).coerceAtLeast(0L)

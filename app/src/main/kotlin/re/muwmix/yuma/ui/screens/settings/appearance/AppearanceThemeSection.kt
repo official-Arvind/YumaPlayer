@@ -105,7 +105,7 @@ fun AppearanceThemeSection(
     playerDesignStyle: PlayerDesignStyle = PlayerDesignStyle.V4,
     blurRadius: Float = SettingsDimensions.BlurRadiusDefault,
     disableBlur: Boolean = false,
-    homeBackgroundStyle: HomeBackgroundStyle = HomeBackgroundStyle.PIXEL_SNOW,
+    homeBackgroundStyle: HomeBackgroundStyle = HomeBackgroundStyle.PARTICLES,
 ) {
     PreferenceGroup(
         title = stringResource(R.string.theme),
@@ -187,6 +187,7 @@ fun AppearanceThemeSection(
                     when (it) {
                         SplashShapePreference.LOGO -> stringResource(R.string.splash_shape_logo)
                         SplashShapePreference.BOLT -> stringResource(R.string.splash_shape_bolt)
+                        SplashShapePreference.RING -> stringResource(R.string.splash_shape_ring)
                         SplashShapePreference.RANDOM -> stringResource(R.string.splash_shape_random)
                     }
                 },

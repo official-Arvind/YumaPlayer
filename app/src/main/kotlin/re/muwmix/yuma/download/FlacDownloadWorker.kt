@@ -53,8 +53,8 @@ class FlacDownloadWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val songId = inputData.getString("songId") ?: return@withContext Result.failure()
         val title = inputData.getString("title") ?: return@withContext Result.failure()
-        val artist = inputData.getString("artist").orEmpty().ifBlank { context.getString(R.string.unknown_artist) }
-        val album = inputData.getString("album").orEmpty().ifBlank { context.getString(R.string.singles) }
+        val artist = normalizeFlacArtist(context, inputData.getString("artist"))
+        val album = normalizeFlacAlbum(context, inputData.getString("album"))
 
         createNotificationChannel()
         runCatching { setForeground(createForegroundInfo(title)) }
@@ -73,7 +73,7 @@ class FlacDownloadWorker(
                 )
 
         val quality =
-            context.dataStore.getAsync(FlacDownloadQualityKey, FlacQuality.MAX.name).toEnum(FlacQuality.MAX)
+            context.dataStore.getAsync(FlacDownloadQualityKey, FlacQuality.HI_RES.name).toEnum(FlacQuality.HI_RES)
 
         val streamUrl = entryPoint.losslessStreamResolver().resolve(song, quality)
         if (streamUrl == null) {

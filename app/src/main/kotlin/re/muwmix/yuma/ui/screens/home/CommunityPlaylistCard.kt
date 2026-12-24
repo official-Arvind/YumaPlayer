@@ -48,9 +48,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +62,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Scale
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import re.muwmix.yuma.R
@@ -218,6 +223,7 @@ internal fun CommunityPlaylistSection(
                             val scale = lerp(0.88f, 1f, 1f - absOffset)
                             scaleX = scale
                             scaleY = scale
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
                             alpha = lerp(0.62f, 1f, 1f - absOffset)
                         },
                     ) {
@@ -348,6 +354,13 @@ internal fun CommunityPlaylistCard(
         raw.map { it.resize(544, 544) }
     }
 
+    val collageShape = remember {
+        RoundedCornerShape(
+            topStart = CommunityCardCornerRadius,
+            topEnd = CommunityCardCornerRadius,
+        )
+    }
+
     Box(
         modifier = modifier
             .size(width = CommunityCardWidth, height = CommunityCardHeight)
@@ -355,11 +368,6 @@ internal fun CommunityPlaylistCard(
                 pressedScale = 0.96f,
                 onLongClick = onMore,
                 onClick = onOpen,
-            )
-            .containerTransformSource(
-                key = "playlist-${card.id}",
-                cornerRadius = CommunityCardCornerRadius,
-                coverUrl = card.thumbnail,
             )
             .clip(cardShape)
             .background(brush = surfaceBrush, shape = cardShape)
@@ -374,7 +382,13 @@ internal fun CommunityPlaylistCard(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(CommunityCollageAreaHeight),
+                .height(CommunityCollageAreaHeight)
+                .clip(collageShape)
+                .containerTransformSource(
+                    key = "playlist-${card.id}",
+                    cornerRadius = CommunityCardCornerRadius,
+                    coverUrl = card.thumbnail,
+                ),
         )
 
         Box(
@@ -498,8 +512,17 @@ private fun CollageCoverTile(
             ),
     ) {
         if (imageUrl != null) {
+            val context = LocalContext.current
+            val tileSizePx = with(LocalDensity.current) { tileSize.roundToPx().coerceAtLeast(1) }
+            val imageRequest = remember(imageUrl, tileSizePx, context) {
+                ImageRequest.Builder(context)
+                    .data(imageUrl.resize(tileSizePx, tileSizePx))
+                    .size(tileSizePx, tileSizePx)
+                    .scale(Scale.FILL)
+                    .build()
+            }
             AsyncImage(
-                model = imageUrl,
+                model = imageRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

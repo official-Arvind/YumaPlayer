@@ -4,9 +4,7 @@
 
 package re.muwmix.yuma.ui.component
 
-import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -37,13 +35,15 @@ import re.muwmix.yuma.constants.NavigationBarHideMinScale
 import re.muwmix.yuma.constants.NavigationBarHideOffsetY
 import re.muwmix.yuma.constants.NavigationBarInnerPaddingHorizontal
 import re.muwmix.yuma.constants.NavigationBarOverflowPaddingHorizontal
-import re.muwmix.yuma.constants.NavigationBarVisibilityDurationMs
 import re.muwmix.yuma.ui.component.glass.FrostedChromeGlass
 import re.muwmix.yuma.ui.component.glass.GlassState
 import re.muwmix.yuma.ui.component.glass.drawChromeOutline
 import re.muwmix.yuma.ui.haptics.LocalYumaHaptics
 import re.muwmix.yuma.ui.screens.Screens
 import re.muwmix.yuma.ui.settings.SettingsDimensions
+import re.muwmix.yuma.ui.theme.YumaMotion
+
+internal const val ChromeGlassTintAlpha = 0.48f
 
 internal object NavBarColors {
     @Composable
@@ -88,10 +88,7 @@ fun FloatingNavigationToolbar(
 
     val animatedVisibilityFactor by animateFloatAsState(
         targetValue = visibilityFactor.coerceIn(0f, 1f),
-        animationSpec = tween(
-            durationMillis = NavigationBarVisibilityDurationMs,
-            easing = EaseOut,
-        ),
+        animationSpec = YumaMotion.spatialStandardSpec(),
         label = "FloatingToolbarVisibility",
     )
 
@@ -167,6 +164,7 @@ fun FloatingNavigationToolbar(
                 state = glassState,
                 pureBlack = pureBlack,
                 tintColor = containerColor,
+                tintAlpha = ChromeGlassTintAlpha,
                 foundationColor = containerColor,
                 modifier = Modifier.matchParentSize(),
             )

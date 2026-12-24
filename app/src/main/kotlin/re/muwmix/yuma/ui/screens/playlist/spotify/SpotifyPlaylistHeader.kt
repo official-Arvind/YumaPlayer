@@ -47,6 +47,7 @@ internal fun SpotifyPlaylistHeader(
     thumbnailUrl: String?,
     systemBarsTopPadding: Dp,
     hasTracks: Boolean,
+    isCollectionPlaying: Boolean = false,
     isRefreshing: Boolean = false,
     headerProgress: () -> Float,
     disableBlur: Boolean = false,
@@ -121,6 +122,7 @@ internal fun SpotifyPlaylistHeader(
             MetadataChip(
                 icon = R.drawable.music_note,
                 text = pluralStringResource(R.plurals.n_song, trackCount, trackCount),
+                useRollingAccent = true,
                 modifier = Modifier.weight(1f, fill = false),
             )
 
@@ -129,6 +131,7 @@ internal fun SpotifyPlaylistHeader(
                 MetadataChip(
                     icon = R.drawable.timer,
                     text = makeTimeString(loadedDurationMs, context),
+                    useRollingAccent = true,
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
@@ -156,6 +159,7 @@ internal fun SpotifyPlaylistHeader(
 
         SpotifyPlaylistControls(
             hasTracks = hasTracks,
+            isCollectionPlaying = isCollectionPlaying,
             isRefreshing = isRefreshing,
             onReload = onReload,
             onPlay = onPlay,

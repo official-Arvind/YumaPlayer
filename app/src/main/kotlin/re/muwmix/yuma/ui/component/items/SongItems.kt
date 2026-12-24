@@ -63,7 +63,7 @@ fun SongGridItem(
     isDownloaded: Boolean = false,
     downloadState: Int? = if (isDownloaded) Download.STATE_COMPLETED else null,
     downloadProgress: Float = -1f,
-    isFavorite: Boolean = song.song.liked,
+    isFavorite: Boolean = rememberEffectiveLiked(song.song),
     inLibrary: Boolean = song.song.inLibrary != null,
     badges: @Composable RowScope.() -> Unit = {
         if (showLikedIcon && isFavorite) {
@@ -157,6 +157,7 @@ fun MediaMetadataListItem(
                 shouldLoadImage = shouldLoadImage,
                 shape = RoundedCornerShape(YumaThumbnailCornerRadius),
                 cropToSquare = cropToSquare,
+                thumbnailSize = ListThumbnailSize,
                 modifier = Modifier.size(ListThumbnailSize),
             )
         },
@@ -234,6 +235,7 @@ fun YouTubeListItem(
                     isActive = isActive,
                     isPlaying = isPlaying,
                     shape = if (item is ArtistItem) CircleShape else RoundedCornerShape(YumaThumbnailCornerRadius),
+                    thumbnailSize = ListThumbnailSize,
                     modifier = Modifier.size(ListThumbnailSize),
                 )
             },
@@ -260,7 +262,7 @@ fun YouTubeListItem(
 
     if (item is SongItem && isSwipeable && swipeEnabled) {
         SwipeToSongBox(
-            mediaItem = item.copy(thumbnail = item.thumbnail.resize(1080, 1080)).toMediaItem(),
+            mediaItem = item.copy(thumbnail = item.thumbnail.resize(544, 544)).toMediaItem(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             content()
@@ -296,6 +298,7 @@ fun YouTubeGridItem(
     fillMaxWidth: Boolean = false,
     thumbnailHeight: Dp = GridThumbnailHeight,
     thumbnailCornerRadius: Dp = HomeShelfThumbnailCornerRadius,
+    thumbnailModifier: Modifier = Modifier,
     onPlayClick: (() -> Unit)? = null,
 ) = GridItem(
     title = {
@@ -338,9 +341,9 @@ fun YouTubeGridItem(
             thumbnailRatio = thumbnailRatio,
             modifier =
                 if (thumbnailRatio == 1f) {
-                    Modifier.coverBorder(shape = shape)
+                    thumbnailModifier.coverBorder(shape = shape)
                 } else {
-                    Modifier
+                    thumbnailModifier
                 },
         )
 

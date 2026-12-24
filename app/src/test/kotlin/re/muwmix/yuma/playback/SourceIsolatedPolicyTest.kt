@@ -47,8 +47,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.util.Collections
 import java.util.TreeSet
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class SourceIsolatedPolicyTest {
 
@@ -94,9 +97,8 @@ class SourceIsolatedPolicyTest {
         every { service.downloadCache } returns downloadCache
         every { service.playerCache } returns playerCache
         every { service.database } returns database
-        every { service.contentLengthCache } returns engineHolder.contentLengthCache
-        every { service.losslessUrlCache } returns engineHolder.losslessUrlCache
-        every { service.enableMemoryCache } returns true
+        every { service.playerEngineHolder } returns engineHolder
+        every { service.configCollector.enableMemoryCache } returns true
         // A relaxed mock would hand back an Object here and the persist coroutine would die with a ClassCastException.
         every { service.currentMediaMetadata } returns
             kotlinx.coroutines.flow.MutableStateFlow<re.muwmix.yuma.models.MediaMetadata?>(null)
@@ -149,11 +151,16 @@ class SourceIsolatedPolicyTest {
 
     @Test
     fun testFlacYtFlacKeepsIndependentUrlContentLengthFormatEntityIds() {
-        val savedFormats = mutableListOf<FormatEntity>()
+        val savedFormats = Collections.synchronizedList(mutableListOf<FormatEntity>())
+        val flacSavedLatch = CountDownLatch(1)
         val handleDbBlock: (MusicDatabase.() -> Unit) -> Unit = { block ->
             val dbScope = mockk<MusicDatabase>(relaxed = true)
             every { dbScope.upsert(any<FormatEntity>()) } answers {
-                savedFormats.add(firstArg())
+                val entity = firstArg<FormatEntity>()
+                savedFormats.add(entity)
+                if (entity.id.endsWith(PlaybackSource.FLAC.name)) {
+                    flacSavedLatch.countDown()
+                }
             }
             dbScope.block()
         }
@@ -173,6 +180,7 @@ class SourceIsolatedPolicyTest {
             streamUrl = flacStream,
         )
         assertEquals(flacStreamCacheKey(mediaId), flacSpec.key)
+        assertTrue("Timed out waiting for FLAC FormatEntity write", flacSavedLatch.await(5, TimeUnit.SECONDS))
         val savedFlac = savedFormats.lastOrNull { it.id.endsWith(PlaybackSource.FLAC.name) }
         assertNotNull(savedFlac)
         assertEquals("${mediaId}_FLAC", savedFlac?.id)
@@ -298,7 +306,7 @@ class SourceIsolatedPolicyTest {
         val connectivityManager = mockk<android.net.ConnectivityManager>(relaxed = true)
         every { service.connectivityManager } returns connectivityManager
         every { service.currentPlaybackSource } returns PlaybackSource.YT_MUSIC
-        every { service.audioNormalizationFactorCache } returns ConcurrentHashMap()
+        every { service.audioPolicyHolder.audioNormalizationFactorCache } returns ConcurrentHashMap()
 
         val ytData = createPlaybackData(contentLength = 4_000_000L, bitrate = 128_000)
         every { service.resolveYtPlaybackResponse(mediaId, any(), any()) } returns ytData
@@ -319,7 +327,7 @@ class SourceIsolatedPolicyTest {
         val connectivityManager = mockk<android.net.ConnectivityManager>(relaxed = true)
         every { service.connectivityManager } returns connectivityManager
         every { service.currentPlaybackSource } returns PlaybackSource.FLAC
-        every { service.audioNormalizationFactorCache } returns ConcurrentHashMap()
+        every { service.audioPolicyHolder.audioNormalizationFactorCache } returns ConcurrentHashMap()
 
         every { downloadCache.getContentMetadata(flacStreamCacheKey(mediaId)) } returns mockk { every { get(any<String>(), any<Long>()) } returns -1L }
         every { playerCache.getContentMetadata(flacStreamCacheKey(mediaId)) } returns mockk { every { get(any<String>(), any<Long>()) } returns -1L }

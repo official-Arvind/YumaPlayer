@@ -86,6 +86,46 @@ constructor(
                         }
                     }
                     LikeSource.YTM -> {
+                        val isSpotifyLikesSyncEnabled =
+                            state.context.dataStore.data.first()[SpotifySyncLikesKey] ?: false
+                        if (isSpotifyLikesSyncEnabled) {
+                            val explicitClean = LikeSourceResolver.extractCleanSpotifyId(explicitSpotifyId)
+                                ?.takeIf(LikeSourceResolver::isValidSpotifyId)
+                            val storedMatch = if (explicitClean == null) {
+                                state.database.getSpotifyMatchByYouTubeId(s.id)
+                            } else {
+                                null
+                            }
+                            val storedClean = LikeSourceResolver.extractCleanSpotifyId(storedMatch?.spotifyId)
+                                ?.takeIf(LikeSourceResolver::isValidSpotifyId)
+                            val targetSpotifyId = explicitClean ?: storedClean
+                            if (targetSpotifyId != null) {
+                                Timber.d(
+                                    "Mirroring YTM like to Spotify for %s -> %s (liked=%s)",
+                                    s.id,
+                                    targetSpotifyId,
+                                    s.likedYtm,
+                                )
+                            } else if (storedMatch != null) {
+                                Timber.w(
+                                    "Invalid stored spotifyId=%s for YTM song %s — attempting fallback Spotify resolution",
+                                    storedMatch.spotifyId,
+                                    s.id,
+                                )
+                            } else {
+                                Timber.d(
+                                    "No stored Spotify match for YTM song %s — attempting fallback Spotify resolution",
+                                    s.id,
+                                )
+                            }
+                            SpotifySync.syncLikeForSong(
+                                state.context,
+                                state.database,
+                                s,
+                                s.likedYtm,
+                                targetSpotifyId,
+                            )
+                        }
                         if (!state.isLoggedIn() || !state.isYtmSyncEnabled()) {
                             Timber.w("Skipping likeSong - user not logged in or YTM sync disabled")
                             return@launch

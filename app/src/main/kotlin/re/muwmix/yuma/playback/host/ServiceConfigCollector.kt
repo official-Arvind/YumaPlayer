@@ -35,6 +35,8 @@ import re.muwmix.yuma.constants.PlaybackSource
 import re.muwmix.yuma.constants.PlaybackSourceKey
 import re.muwmix.yuma.constants.PlayerStreamClient
 import re.muwmix.yuma.constants.PlayerStreamClientKey
+import re.muwmix.yuma.constants.SpotifySyncLikesKey
+import re.muwmix.yuma.constants.UseSpotifyHomeKey
 import re.muwmix.yuma.utils.StreamUrlCache
 import re.muwmix.yuma.constants.TogetherClientIdKey
 import re.muwmix.yuma.db.MusicDatabase
@@ -44,6 +46,7 @@ import re.muwmix.yuma.extensions.toEnum
 import re.muwmix.yuma.models.MediaMetadata
 import re.muwmix.yuma.spotify.SpotifyPlaceholders
 import re.muwmix.yuma.utils.LikeSourceResolver
+import re.muwmix.yuma.utils.isLocalMediaId
 import re.muwmix.yuma.playback.EqSettings
 import re.muwmix.yuma.playback.resolvers.formatForSource
 import re.muwmix.yuma.together.ControlAction
@@ -112,6 +115,24 @@ internal class ServiceConfigCollector(
                 }
             }.flowOn(Dispatchers.IO)
             .stateIn(scope, SharingStarted.Lazily, null)
+
+    private val likeModeFlow: Flow<Pair<Boolean, Boolean>> =
+        dataStore.data
+            .map { prefs -> (prefs[UseSpotifyHomeKey] ?: false) to (prefs[SpotifySyncLikesKey] ?: false) }
+            .distinctUntilChanged()
+
+    val isCurrentSongLiked: StateFlow<Boolean> =
+        combine(currentSong, currentMediaMetadata, likeModeFlow) { song, mediaMetadata, (useSpotifyHome, syncSpotifyLikes) ->
+            val source = mediaMetadata?.let {
+                LikeSourceResolver.resolve(
+                    mediaId = it.id,
+                    spotifyTrackId = it.spotifyTrackId,
+                    isLocal = song?.song?.isLocal ?: it.id.isLocalMediaId(),
+                )
+            }
+            song?.song?.effectiveLiked(useSpotifyHome, syncSpotifyLikes, source) == true
+        }.distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Lazily, false)
 
     val currentFormat: Flow<FormatEntity?> =
         combine(

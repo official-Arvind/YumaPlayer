@@ -103,7 +103,9 @@ class MusicServiceBinding(
             }
 
         if (shouldStopOnTaskClear) {
-            conn?.service?.stopAndClearPlayback(clearPersistentState = true)
+            val service = conn?.service
+            service?.player?.pause()
+            service?.player?.stop()
             safeUnbindMusicService()
             activity.stopService(Intent(activity, MusicService::class.java))
         }

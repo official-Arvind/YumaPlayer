@@ -58,6 +58,7 @@ import re.muwmix.yuma.constants.EnableLosslessKey
 import re.muwmix.yuma.constants.FlacDownloadQualityKey
 import re.muwmix.yuma.constants.FlacQuality
 import re.muwmix.yuma.constants.FlacStreamingQualityKey
+import re.muwmix.yuma.constants.LosslessOnlyModeKey
 import re.muwmix.yuma.constants.LowDataModeKey
 import re.muwmix.yuma.constants.MemoryCacheToggleKey
 import re.muwmix.yuma.constants.PauseOnDeviceMuteKey
@@ -68,14 +69,12 @@ import re.muwmix.yuma.constants.TransitionModeKey
 import re.muwmix.yuma.constants.QobuzAppIdKey
 import re.muwmix.yuma.constants.QobuzAppSecretKey
 import re.muwmix.yuma.constants.QobuzUserAuthTokenKey
+import re.muwmix.yuma.constants.AutoPlayVideoModeKey
 import re.muwmix.yuma.constants.SkipSilenceKey
 import re.muwmix.yuma.constants.StopMusicOnTaskClearKey
-import re.muwmix.yuma.constants.AutoPlayVideoModeKey
 import re.muwmix.yuma.constants.VideoKeepScreenOnKey
 import re.muwmix.yuma.constants.VideoQuality
 import re.muwmix.yuma.constants.VideoQualityKey
-import re.muwmix.yuma.constants.VideoResizeMode
-import re.muwmix.yuma.constants.VideoResizeModeKey
 import re.muwmix.yuma.constants.WakelockKey
 import re.muwmix.yuma.constants.YouTubeVideoEnabledKey
 import re.muwmix.yuma.sponsorblock.normalizeSponsorBlockApiUrl
@@ -170,11 +169,11 @@ fun PlayerSettings(navController: NavController) {
     }
 
     val (_, onEnableLosslessChange) = rememberPreference(EnableLosslessKey, false)
+    val (losslessOnlyMode, onLosslessOnlyModeChange) = rememberPreference(LosslessOnlyModeKey, false)
     val (memoryCacheToggle, onMemoryCacheToggleChange) = rememberPreference(MemoryCacheToggleKey, false)
     val (youtubeVideoEnabled, onYoutubeVideoEnabledChange) = rememberPreference(YouTubeVideoEnabledKey, defaultValue = true)
     val (videoQuality, onVideoQualityChange) = rememberEnumPreference(VideoQualityKey, defaultValue = VideoQuality.AUTO)
-    val (videoResizeMode, onVideoResizeModeChange) = rememberEnumPreference(VideoResizeModeKey, defaultValue = VideoResizeMode.FIT)
-    val (autoPlayVideoMode, onAutoPlayVideoModeChange) = rememberPreference(AutoPlayVideoModeKey, defaultValue = false)
+    val (autoPlayVideoMode, onAutoPlayVideoModeChange) = rememberPreference(AutoPlayVideoModeKey, defaultValue = true)
     val (videoKeepScreenOn, onVideoKeepScreenOnChange) = rememberPreference(VideoKeepScreenOnKey, defaultValue = true)
     val (downloadLocationUri, onDownloadLocationUriChange) = rememberPreference(DownloadLocationUriKey, "")
 
@@ -221,6 +220,7 @@ fun PlayerSettings(navController: NavController) {
 
     val state = PlayerSettingsUiState(
         playbackSource = playbackSource,
+        losslessOnlyMode = losslessOnlyMode,
         flacStreamingQuality = flacStreamingQuality,
         flacDownloadQuality = flacDownloadQuality,
         audioQuality = audioQuality,
@@ -249,7 +249,6 @@ fun PlayerSettings(navController: NavController) {
         qobuzLoginError = qobuzAccountState.error,
         youtubeVideoEnabled = youtubeVideoEnabled,
         videoQuality = videoQuality,
-        videoResizeMode = videoResizeMode,
         autoPlayVideoMode = autoPlayVideoMode,
         videoKeepScreenOn = videoKeepScreenOn,
     )
@@ -266,6 +265,7 @@ fun PlayerSettings(navController: NavController) {
             onNavigateHome = navController::backToMain,
             onPlaybackSourceChange = onPlaybackSourceChange,
             onEnableLosslessChange = onEnableLosslessChange,
+            onLosslessOnlyModeChange = onLosslessOnlyModeChange,
             onFlacStreamingQualityChange = onFlacStreamingQualityChange,
             onFlacDownloadQualityChange = onFlacDownloadQualityChange,
             onAudioQualityChange = onAudioQualityChange,
@@ -297,7 +297,6 @@ fun PlayerSettings(navController: NavController) {
             onTransitionsClick = { navController.navigate("settings/audio_lab/transitions") },
             onYoutubeVideoEnabledChange = onYoutubeVideoEnabledChange,
             onVideoQualityChange = onVideoQualityChange,
-            onVideoResizeModeChange = onVideoResizeModeChange,
             onAutoPlayVideoModeChange = onAutoPlayVideoModeChange,
             onVideoKeepScreenOnChange = onVideoKeepScreenOnChange,
         )

@@ -53,8 +53,8 @@ android {
     applicationId = "re.muwmix.yumaplayer"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.2.0-RC.4"
+        versionCode = 10
+        versionName = "1.3.0"
 
         manifestPlaceholders["appName"] = "@string/app_name"
 
@@ -262,7 +262,7 @@ android {
     }
 
     androidResources {
-        generateLocaleConfig = true
+        generateLocaleConfig = false
     }
 
     packaging {
@@ -287,6 +287,29 @@ kotlin {
     jvmToolchain(21)
 }
 
+composeCompiler {
+    // Computed eagerly at configuration time so reading startParameter during task execution does not break configuration cache.
+    val buildingReleaseLike = gradle.startParameter.taskNames.any { name ->
+        name.contains("Release", ignoreCase = true) ||
+            name.contains("Profile", ignoreCase = true)
+    }
+    val buildingProfile = gradle.startParameter.taskNames.any { name ->
+        name.contains("Profile", ignoreCase = true)
+    }
+    includeSourceInformation.set(!buildingReleaseLike)
+    // Strip per-composable trace markers in release builds while preserving them for profile traces.
+    includeTraceMarkers.set(!buildingReleaseLike || buildingProfile)
+
+    if (project.hasProperty("composeMetrics")) {
+        metricsDestination.set(layout.buildDirectory.dir("compose-metrics"))
+        reportsDestination.set(layout.buildDirectory.dir("compose-reports"))
+    }
+
+    stabilityConfigurationFiles.add(
+        rootProject.layout.projectDirectory.file("compose_compiler_config.conf")
+    )
+}
+
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
@@ -302,6 +325,7 @@ implementation(libs.androidx.foundation.layout)
 
     implementation(libs.activity)
     implementation(libs.core.splashscreen)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.navigation)
     implementation(libs.hilt.navigation)
     implementation(libs.datastore)
@@ -353,6 +377,7 @@ implementation(libs.androidx.foundation.layout)
     implementation("androidx.glance:glance-material3:1.1.1")
 
     implementation(libs.media3)
+    implementation("androidx.media3:media3-exoplayer-dash:${libs.versions.media3.get()}")
     implementation("androidx.media3:media3-exoplayer-hls:${libs.versions.media3.get()}")
     implementation(libs.media3.session)
     implementation(libs.media3.okhttp)

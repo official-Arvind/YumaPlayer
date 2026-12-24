@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.util.fastSumBy
 import re.muwmix.yuma.ui.settings.SettingsAnimations
 import re.muwmix.yuma.ui.settings.SettingsDimensions
+import re.muwmix.yuma.ui.theme.LocalAccentFontFamily
 import re.muwmix.yuma.ui.theme.LocalYumaColors
 import re.muwmix.yuma.ui.theme.yumaClickable
 import re.muwmix.yuma.ui.theme.yumaGlassCard
@@ -86,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import re.muwmix.yuma.ui.component.glass.GlassState
 import re.muwmix.yuma.ui.component.glass.glassRoot
@@ -113,6 +115,7 @@ import re.muwmix.yuma.ui.component.YumaBackButton
 import re.muwmix.yuma.ui.component.YumaEmptyState
 import re.muwmix.yuma.ui.component.YumaImmersiveArtworkHeader
 import re.muwmix.yuma.ui.component.YumaMood
+import re.muwmix.yuma.ui.component.YumaPlayActionButton
 import re.muwmix.yuma.ui.component.YumaTopBarTitle
 import re.muwmix.yuma.ui.component.artworkBackground
 import re.muwmix.yuma.ui.component.rememberArtworkBackground
@@ -129,7 +132,6 @@ import re.muwmix.yuma.utils.makeTimeString
 import re.muwmix.yuma.utils.rememberEnumPreference
 import re.muwmix.yuma.utils.rememberPreference
 import re.muwmix.yuma.ui.screens.playlist.CachePlaylistViewModel
-import java.time.LocalDateTime
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -146,7 +148,8 @@ fun CachePlaylistScreen(
 
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
-    val cachedSongs by viewModel.cachedSongs.collectAsState()
+    val queueTitle by playerConnection.queueTitle.collectAsState()
+    val cachedSongs by viewModel.cachedSongs.collectAsStateWithLifecycle()
 
     val (sortType, onSortTypeChange) =
         rememberEnumPreference(
@@ -165,7 +168,7 @@ fun CachePlaylistScreen(
             val sortedSongs =
                 when (sortType) {
                     SongSortType.CREATE_DATE -> {
-                        cachedSongList.sortedBy { it.song.song.dateDownload ?: LocalDateTime.MIN }
+                        cachedSongList.sortedBy { it.effectiveCachedAtMillis() }
                     }
 
                     SongSortType.NAME -> {
@@ -276,7 +279,7 @@ fun CachePlaylistScreen(
                 item(key = "empty") {
                     YumaEmptyState(
                         title = stringResource(R.string.playlist_is_empty),
-                        mood = YumaMood.Shrug,
+                        mood = YumaMood.Oops,
                     )
                 }
             }
@@ -285,7 +288,7 @@ fun CachePlaylistScreen(
                 item(key = "empty_search") {
                     YumaEmptyState(
                         title = stringResource(R.string.no_results_found),
-                        mood = YumaMood.Shrug,
+                        mood = YumaMood.Search,
                     )
                 }
             } else {
@@ -293,21 +296,30 @@ fun CachePlaylistScreen(
                     item(key = "header") {
                         val totalDuration = remember(filteredSongs) { filteredSongs.fastSumBy { it.item.duration } }
                         val cacheTitle = stringResource(R.string.cached_playlist)
+                        val isCurrentPlaylist =
+                            mediaMetadata?.id != null &&
+                                queueTitle != null &&
+                                (queueTitle == cacheTitle || queueTitle == cacheQueueTitle)
                         CachePlaylistHeroSection(
                             thumbnailUrl = filteredSongs.firstOrNull()?.item?.thumbnailUrl,
                             songsCount = filteredSongs.size,
                             totalDuration = totalDuration,
                             hasSongs = filteredSongs.isNotEmpty(),
+                            isCollectionPlaying = isCurrentPlaylist && isPlaying,
                             systemBarsTopPadding = systemBarsTopPadding,
                             headerProgress = headerProgress,
                             disableBlur = disableBlur,
                             onPlay = {
-                                playerConnection.playQueue(
-                                    ListQueue(
-                                        title = cacheTitle,
-                                        items = filteredSongs.map { it.item.toMediaItem() },
-                                    ),
-                                )
+                                if (isCurrentPlaylist) {
+                                    playerConnection.player.togglePlayPause()
+                                } else {
+                                    playerConnection.playQueue(
+                                        ListQueue(
+                                            title = cacheTitle,
+                                            items = filteredSongs.map { it.item.toMediaItem() },
+                                        ),
+                                    )
+                                }
                             },
                             onShuffle = {
                                 playerConnection.playQueue(
@@ -372,8 +384,8 @@ fun CachePlaylistScreen(
                                     playerConnection.playQueue(
                                         ListQueue(
                                             title = cacheQueueTitle,
-                                            items = cachedSongList.map { it.toMediaItem() },
-                                            startIndex = cachedSongList.indexOfFirst { it.id == cachedSong.id },
+                                            items = filteredSongs.map { it.item.toMediaItem() },
+                                            startIndex = index,
                                         ),
                                     )
                                 }
@@ -458,6 +470,7 @@ fun CachePlaylistScreen(
                             Text(
                                 text = pluralStringResource(R.plurals.n_song, count, count),
                                 style = MaterialTheme.typography.titleLarge,
+                                fontFamily = LocalAccentFontFamily.current,
                             )
                         }
 
@@ -607,6 +620,7 @@ private fun CachePlaylistHeroSection(
     songsCount: Int,
     totalDuration: Int,
     hasSongs: Boolean,
+    isCollectionPlaying: Boolean = false,
     systemBarsTopPadding: Dp,
     headerProgress: () -> Float,
     disableBlur: Boolean,
@@ -697,6 +711,7 @@ private fun CachePlaylistHeroSection(
                             songsCount,
                             songsCount,
                         ),
+                    useRollingAccent = true,
                     modifier = Modifier.weight(1f, fill = false),
                 )
 
@@ -705,6 +720,7 @@ private fun CachePlaylistHeroSection(
                     MetadataChip(
                         icon = R.drawable.timer,
                         text = makeTimeString(totalDuration * 1000L, context),
+                        useRollingAccent = true,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                 }
@@ -712,7 +728,6 @@ private fun CachePlaylistHeroSection(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            val playLabel = stringResource(R.string.play)
             val shuffleLabel = stringResource(R.string.shuffle)
             val queueLabel = stringResource(R.string.add_to_queue)
             val yumaColors = LocalYumaColors.current
@@ -726,48 +741,14 @@ private fun CachePlaylistHeroSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .yumaClickable(
-                                pressedScale = SettingsAnimations.PressScale,
-                                enabled = hasSongs,
-                                onClick = onPlay,
-                            )
-                            .background(
-                                color = playBg,
-                                shape = CircleShape,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.play),
-                            contentDescription = null,
-                            tint = playFg,
-                            modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = playLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = playFg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                YumaPlayActionButton(
+                    onClick = onPlay,
+                    containerColor = playBg,
+                    contentColor = playFg,
+                    isPlaying = isCollectionPlaying,
+                    enabled = hasSongs,
+                    modifier = Modifier.weight(1f),
+                )
 
                 Box(
                     modifier =

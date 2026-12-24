@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -48,10 +49,11 @@ import androidx.navigation.NavController
 import re.muwmix.yuma.LocalPlayerAwareWindowInsets
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.GridThumbnailHeight
-import re.muwmix.yuma.ui.component.EmptyPlaceholder
 import re.muwmix.yuma.ui.component.LocalMenuState
 import re.muwmix.yuma.ui.component.YouTubeGridItem
 import re.muwmix.yuma.ui.component.YumaChip
+import re.muwmix.yuma.ui.component.YumaEmptyState
+import re.muwmix.yuma.ui.component.YumaMood
 import re.muwmix.yuma.ui.component.shimmer.GridItemPlaceHolder
 import re.muwmix.yuma.ui.component.shimmer.ShimmerHost
 import re.muwmix.yuma.ui.navigation.containerTransformSource
@@ -99,8 +101,13 @@ fun AccountScreen(
         ),
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(
+            key = "account_header",
+            contentType = "account_header",
+            span = { GridItemSpan(maxLineSpan) },
+        ) {
             ProfileHeroHeader(
                 avatarUrl = profile.avatarUrl,
                 displayName = profile.name.ifBlank { stringResource(R.string.account) },
@@ -113,7 +120,11 @@ fun AccountScreen(
 
         when (val state = uiState) {
             AccountScreenUiState.Loading -> {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                item(
+                    key = "account_filter_chips",
+                    contentType = "account_filter_chips",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
                     Box(modifier = Modifier.padding(vertical = 12.dp)) {
                         AccountContentTypeChips(
                             selectedType = AccountContentType.PLAYLISTS,
@@ -130,25 +141,37 @@ fun AccountScreen(
             }
 
             AccountScreenUiState.Empty -> {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyPlaceholder(
-                        icon = R.drawable.account,
-                        text = stringResource(R.string.no_title),
+                item(
+                    key = "account_empty",
+                    contentType = "account_empty",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    YumaEmptyState(
+                        title = stringResource(R.string.no_title),
+                        mood = YumaMood.Welcome,
                     )
                 }
             }
 
             is AccountScreenUiState.Error -> {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyPlaceholder(
-                        icon = R.drawable.error,
-                        text = state.message ?: stringResource(R.string.error_unknown),
+                item(
+                    key = "account_error",
+                    contentType = "account_error",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    YumaEmptyState(
+                        title = state.message ?: stringResource(R.string.error_unknown),
+                        mood = YumaMood.Oops,
                     )
                 }
             }
 
             is AccountScreenUiState.Success -> {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                item(
+                    key = "account_filter_chips",
+                    contentType = "account_filter_chips",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
                     Box(modifier = Modifier.padding(vertical = 12.dp)) {
                         AccountContentTypeChips(
                             selectedType = state.selectedContentType,

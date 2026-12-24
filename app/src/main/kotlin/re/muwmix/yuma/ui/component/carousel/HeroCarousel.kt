@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import coil3.imageLoader
 import coil3.request.ImageRequest
+import coil3.size.Scale
 import kotlinx.coroutines.delay
 import re.muwmix.yuma.LocalAnimationsDisabled
 import re.muwmix.yuma.R
@@ -48,8 +49,10 @@ import re.muwmix.yuma.innertube.models.PlaylistItem
 import re.muwmix.yuma.innertube.models.SongItem
 import re.muwmix.yuma.innertube.models.YTItem
 import re.muwmix.yuma.models.MediaMetadata
+import re.muwmix.yuma.ui.component.glass.damageBoundary
 import re.muwmix.yuma.ui.settings.SettingsDimensions
 import re.muwmix.yuma.ui.utils.LocalAppContentObscured
+import re.muwmix.yuma.ui.utils.resize
 import re.muwmix.yuma.utils.rememberPreference
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -130,15 +133,22 @@ internal fun HeroCarousel(
             }
         }
 
-        LaunchedEffect(pagerState.currentPage, displayItems) {
+        val (wPx, hPx) = rememberHeroImageSizePx()
+        LaunchedEffect(pagerState.currentPage, displayItems, wPx, hPx) {
             val nextItem = displayItems[(pagerState.currentPage + 1).mod(displayItems.size)]
             nextItem.preloadImageUrls().forEach { url ->
-                context.imageLoader.enqueue(ImageRequest.Builder(context).data(url).build())
+                context.imageLoader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(url.resize(wPx, hPx))
+                        .size(wPx, hPx)
+                        .scale(Scale.FILL)
+                        .build()
+                )
             }
         }
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth().damageBoundary()) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !isSingleItem && rollState.phase != HeroRollPhase.Rolling,
@@ -212,7 +222,7 @@ internal fun HeroCarousel(
                         item = displayItem.item,
                         label = displayItem.label.copy(text = stringResource(R.string.hero_label_continue)),
                         actionLabel = if (opensPage) stringResource(R.string.hero_action_view) else null,
-                        trailingIconRes = if (opensPage) R.drawable.arrow_forward else null,
+                        trailingIconRes = if (opensPage) R.drawable.ic_arrow_right else null,
                         pageOffset = { pagerState.offsetOf(page) },
                         wipeCurve = wipeCurveProvider,
                         isThisPlaying = !opensPage && playingNow && isLocalItemPlaying(displayItem.localItem, displayItem.item.id, currentMetadata),
@@ -234,7 +244,7 @@ internal fun HeroCarousel(
                         item = displayItem.item,
                         label = displayItem.label.copy(text = stringResource(R.string.hero_label_on_repeat)),
                         actionLabel = if (opensPage) stringResource(R.string.hero_action_view) else null,
-                        trailingIconRes = if (opensPage) R.drawable.arrow_forward else null,
+                        trailingIconRes = if (opensPage) R.drawable.ic_arrow_right else null,
                         pageOffset = { pagerState.offsetOf(page) },
                         wipeCurve = wipeCurveProvider,
                         isThisPlaying = !opensPage && playingNow && isLocalItemPlaying(displayItem.localItem, displayItem.item.id, currentMetadata),
@@ -296,7 +306,7 @@ internal fun HeroCarousel(
                             prefix = stringResource(R.string.hero_label_because_artist, "").trim(),
                         ),
                         actionLabel = if (opensPage) stringResource(R.string.hero_action_view) else null,
-                        trailingIconRes = if (opensPage) R.drawable.arrow_forward else null,
+                        trailingIconRes = if (opensPage) R.drawable.ic_arrow_right else null,
                         pageOffset = { pagerState.offsetOf(page) },
                         wipeCurve = wipeCurveProvider,
                         isThisPlaying = playingNow && displayItem.ytItem is SongItem && currentMetadata?.id == displayItem.item.id,
@@ -320,7 +330,7 @@ internal fun HeroCarousel(
                             prefix = stringResource(R.string.hero_label_because_album, "").trim(),
                         ),
                         actionLabel = if (opensPage) stringResource(R.string.hero_action_view) else null,
-                        trailingIconRes = if (opensPage) R.drawable.arrow_forward else null,
+                        trailingIconRes = if (opensPage) R.drawable.ic_arrow_right else null,
                         pageOffset = { pagerState.offsetOf(page) },
                         wipeCurve = wipeCurveProvider,
                         isThisPlaying = playingNow && displayItem.ytItem is SongItem && currentMetadata?.id == displayItem.item.id,
@@ -342,7 +352,7 @@ internal fun HeroCarousel(
                         item = displayItem.item,
                         label = displayItem.label.copy(text = stringResource(R.string.hero_label_from_playlists)),
                         actionLabel = if (opensPage) stringResource(R.string.hero_action_view) else null,
-                        trailingIconRes = if (opensPage) R.drawable.arrow_forward else null,
+                        trailingIconRes = if (opensPage) R.drawable.ic_arrow_right else null,
                         pageOffset = { pagerState.offsetOf(page) },
                         wipeCurve = wipeCurveProvider,
                         isThisPlaying = false,
@@ -364,7 +374,7 @@ internal fun HeroCarousel(
                         ),
                         label = displayItem.label.copy(text = stringResource(R.string.hero_label_yearly_rewrap)),
                         actionLabel = stringResource(R.string.hero_action_view),
-                        trailingIconRes = R.drawable.arrow_forward,
+                        trailingIconRes = R.drawable.ic_arrow_right,
                         pageOffset = { pagerState.offsetOf(page) },
                         wipeCurve = wipeCurveProvider,
                         isThisPlaying = false,

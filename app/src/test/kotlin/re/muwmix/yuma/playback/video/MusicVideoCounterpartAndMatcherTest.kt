@@ -167,6 +167,20 @@ class MusicVideoCounterpartAndMatcherTest {
     }
 
     @Test
+    fun `CounterpartPositionMap maps gap between non-adjacent segments relative to preceding segment`() {
+        val map =
+            CounterpartPositionMap(
+                listOf(
+                    CounterpartSegment(sourceStartMs = 0L, targetStartMs = 10_000L, durationMs = 30_000L),
+                    CounterpartSegment(sourceStartMs = 45_000L, targetStartMs = 60_000L, durationMs = 30_000L),
+                ),
+            )
+        // 35_000ms falls in the gap after segment 0 (ends at 30_000ms) and before segment 1 (starts at 45_000ms)
+        // Expected: 10_000 + 30_000 + (35_000 - 30_000) = 45_000ms
+        assertEquals(45_000L, map.mapPosition(35_000L))
+    }
+
+    @Test
     fun `parseMusicVideoCounterpart returns self video for directly played UGC video`() {
         val raw =
             """
@@ -233,5 +247,18 @@ class MusicVideoCounterpartAndMatcherTest {
         assertTrue(MusicVideoMatcher.isNonOriginalVariantTitle("Despacito (Remix)"))
         assertFalse(MusicVideoMatcher.isNonOriginalVariantTitle("Par Ab Jo Aayegi Tu"))
         assertFalse(MusicVideoMatcher.isNonOriginalVariantTitle("Blinding Lights"))
+    }
+
+    @Test
+    fun `isNonOriginalVariantTitle distinguishes live and ai markers from song titles`() {
+        assertFalse(MusicVideoMatcher.isNonOriginalVariantTitle("Ai no Uta"))
+        assertFalse(MusicVideoMatcher.isNonOriginalVariantTitle("Live Forever"))
+        assertFalse(MusicVideoMatcher.isNonOriginalVariantTitle("Live & Let Die"))
+        assertTrue(MusicVideoMatcher.isNonOriginalVariantTitle("Song (Live)"))
+        assertTrue(MusicVideoMatcher.isNonOriginalVariantTitle("Song - Live"))
+        assertTrue(MusicVideoMatcher.isNonOriginalVariantTitle("Song AI Cover"))
+        assertTrue(MusicVideoMatcher.isNonOriginalVariantTitle("Song (AI)"))
+        assertTrue(MusicVideoMatcher.isNonOriginalVariantTitle("Song live-performance"))
+        assertTrue(MusicVideoMatcher.isNonOriginalVariantTitle("Song live session"))
     }
 }

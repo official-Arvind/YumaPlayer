@@ -41,10 +41,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import re.muwmix.yuma.LocalPlayerAwareWindowInsets
 import re.muwmix.yuma.R
+import re.muwmix.yuma.db.entities.Song
 import re.muwmix.yuma.downloads.DownloadEntryUiModel
 import re.muwmix.yuma.downloads.DownloadMediaType
 import re.muwmix.yuma.downloads.DownloadSectionUiModel
-import re.muwmix.yuma.ui.component.EmptyPlaceholder
+import re.muwmix.yuma.ui.component.YumaEmptyState
+import re.muwmix.yuma.ui.component.YumaMood
 import re.muwmix.yuma.ui.screens.settings.components.segmentedSettingsItemShape
 import re.muwmix.yuma.ui.settings.SettingsDimensions
 import re.muwmix.yuma.ui.theme.LocalYumaColors
@@ -66,6 +68,10 @@ internal fun DownloadSections(
     query: String,
     listState: LazyListState,
     contentPadding: PaddingValues,
+    selectionMode: Boolean,
+    selectedSongIds: Set<String>,
+    onToggleSongSelection: (Song) -> Unit,
+    onEnterSelection: (Song) -> Unit,
     onOpenEntry: (DownloadEntryUiModel) -> Unit,
     onPauseEntry: (DownloadEntryUiModel) -> Unit,
     onResumeEntry: (DownloadEntryUiModel) -> Unit,
@@ -78,16 +84,8 @@ internal fun DownloadSections(
 ) {
     var expandedItemIds by remember { mutableStateOf(emptySet<String>()) }
     if (sections.isEmpty()) {
-        EmptyPlaceholder(
-            icon =
-                if (query.isNotBlank()) {
-                    R.drawable.search
-                } else if (inProgress) {
-                    R.drawable.download
-                } else {
-                    R.drawable.offline
-                },
-            text =
+        YumaEmptyState(
+            title =
                 stringResource(
                     if (query.isNotBlank()) {
                         R.string.no_matching_downloads
@@ -97,6 +95,7 @@ internal fun DownloadSections(
                         R.string.no_downloads
                     },
                 ),
+            mood = if (query.isNotBlank()) YumaMood.Search else YumaMood.NoMusic,
             modifier = Modifier.padding(contentPadding),
         )
         return
@@ -153,6 +152,7 @@ internal fun DownloadSections(
                 key = { _, entry -> "progress:${entry.id}" },
                 contentType = { _, _ -> CONTENT_TYPE_DOWNLOAD_ENTRY },
             ) { index, entry ->
+                val entrySong = entry.song
                 DownloadEntry(
                     entry = entry,
                     inProgress = true,
@@ -162,6 +162,10 @@ internal fun DownloadSections(
                     onPause = { onPauseEntry(entry) },
                     onResume = { onResumeEntry(entry) },
                     onRemove = { onRemoveEntry(entry) },
+                    selectionMode = selectionMode,
+                    isSelected = selectionMode && entrySong != null && entrySong.id in selectedSongIds,
+                    onToggleSelect = entrySong?.let { song -> { onToggleSongSelection(song) } },
+                    onLongClick = entrySong?.let { song -> { onEnterSelection(song) } },
                     modifier = Modifier.fillMaxWidth().widthIn(max = 840.dp).animateItem(),
                 )
             }
@@ -198,6 +202,7 @@ internal fun DownloadSections(
                         key = entry.id,
                         contentType = CONTENT_TYPE_DOWNLOAD_ENTRY,
                     ) {
+                        val entrySong = entry.song
                         DownloadEntry(
                             entry = entry,
                             inProgress = false,
@@ -216,6 +221,10 @@ internal fun DownloadSections(
                                         expandedItemIds + entry.id
                                     }
                             },
+                            selectionMode = selectionMode,
+                            isSelected = selectionMode && entrySong != null && entrySong.id in selectedSongIds,
+                            onToggleSelect = entrySong?.let { song -> { onToggleSongSelection(song) } },
+                            onLongClick = entrySong?.let { song -> { onEnterSelection(song) } },
                             modifier = Modifier.fillMaxWidth().widthIn(max = 840.dp).animateItem(),
                         )
                     }
@@ -227,12 +236,17 @@ internal fun DownloadSections(
                                 key = "${entry.id}_child_${child.id}",
                                 contentType = CONTENT_TYPE_CHILD_ENTRY,
                             ) {
+                                val childSong = child.song
                                 DownloadChildEntryRow(
                                     child = child,
                                     segmentIndex = 1 + childIndex,
                                     segmentCount = expandedCount,
                                     onOpen = { onOpenEntry(child) },
                                     onRemove = { onRequestRemoveEntry(child) },
+                                    selectionMode = selectionMode,
+                                    isSelected = selectionMode && childSong != null && childSong.id in selectedSongIds,
+                                    onToggleSelect = childSong?.let { song -> { onToggleSongSelection(song) } },
+                                    onLongClick = childSong?.let { song -> { onEnterSelection(song) } },
                                     modifier = Modifier.fillMaxWidth().widthIn(max = 840.dp).animateItem(),
                                 )
                             }

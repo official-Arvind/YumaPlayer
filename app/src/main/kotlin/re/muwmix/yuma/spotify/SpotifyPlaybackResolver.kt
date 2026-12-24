@@ -7,6 +7,7 @@
 package re.muwmix.yuma.spotify
 
 import androidx.media3.common.MediaItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -21,7 +22,12 @@ import re.muwmix.yuma.db.entities.Song
 import re.muwmix.yuma.db.entities.SpotifyMatchEntity
 import re.muwmix.yuma.extensions.toMediaItem
 import re.muwmix.yuma.innertube.YouTube
+import re.muwmix.yuma.innertube.models.AlbumItem
+import re.muwmix.yuma.innertube.models.ArtistItem
+import re.muwmix.yuma.innertube.models.PlaylistItem
 import re.muwmix.yuma.innertube.models.SongItem
+import re.muwmix.yuma.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_OMV
+import re.muwmix.yuma.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_UGC
 import re.muwmix.yuma.models.MediaMetadata
 import re.muwmix.yuma.models.toMediaMetadata
 import re.muwmix.yuma.spotify.mapping.SpotifyEntityMapper
@@ -33,6 +39,8 @@ import re.muwmix.yuma.spotify.models.SpotifyTrack
 import re.muwmix.yuma.utils.LikeSourceResolver
 import timber.log.Timber
 import java.io.IOException
+import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -293,6 +301,10 @@ object SpotifyPlaybackResolver {
 
             val failedSearches = AtomicInteger()
             val lastFailure = AtomicReference<Throwable?>()
+            val totalCandidates = AtomicInteger()
+            val lastDecision = AtomicReference<SpotifySearchScorer.CandidateDecision<SongItem>?>()
+            val rejectedDiagnostics = Collections.synchronizedList(mutableListOf<SpotifySearchScorer.CandidateRejectInfo>())
+            val albumCandidates = Collections.synchronizedList(mutableListOf<AlbumItem>())
 
             fun decide(candidates: List<SongItem>): SpotifySearchScorer.CandidateDecision<SongItem>? {
                 if (candidates.isEmpty()) return null
@@ -304,6 +316,8 @@ object SpotifyPlaybackResolver {
                         artistsOf = { it.artists.map { a -> a.name } },
                         durationMsOf = { (it.duration ?: 0) * 1000L },
                         explicitOf = { it.explicit },
+                        idOf = { it.id },
+                        onCandidateRejected = { rejectedDiagnostics.add(it) },
                     )
                 if (strict.accepted != null) return strict
 
@@ -314,6 +328,8 @@ object SpotifyPlaybackResolver {
                     titleOf = { it.title },
                     artistsOf = { it.artists.map { a -> a.name } },
                     durationMsOf = { (it.duration ?: 0) * 1000L },
+                    idOf = { it.id },
+                    onCandidateRejected = { rejectedDiagnostics.add(it) },
                 ) ?: strict
             }
 
@@ -339,9 +355,23 @@ object SpotifyPlaybackResolver {
             suspend fun search(
                 searchText: String,
                 mode: SearchMode,
+                attemptIndex: Int = 0,
             ): SpotifySearchScorer.CandidateDecision<SongItem>? {
+                Timber.tag("SpotifyMatching").d(
+                    "ATTEMPT %d/%d [%s]: query='%s'",
+                    attemptIndex,
+                    attempts.size,
+                    mode,
+                    searchText,
+                )
                 var results = executeSearch(searchText, mode, useAccountContext = true)
                 if (results.isFailure) {
+                    Timber.tag("SpotifyMatching").d(
+                        "RETRY [%s] useAccountContext=false: query='%s', err=%s",
+                        mode,
+                        searchText,
+                        results.exceptionOrNull()?.message,
+                    )
                     val fallbackResults = executeSearch(searchText, mode, useAccountContext = false)
                     if (fallbackResults.isSuccess) {
                         results = fallbackResults
@@ -351,17 +381,57 @@ object SpotifyPlaybackResolver {
                         failedSearches.incrementAndGet()
                     }
                 }
-                return decide(results.getOrNull().orEmpty().filterIsInstance<SongItem>().distinctBy { it.id })
+                val rawItems = results.getOrNull().orEmpty()
+                if (mode == SearchMode.SUMMARY) {
+                    val summaryAlbums = rawItems.filterIsInstance<AlbumItem>().distinctBy { it.browseId }
+                    if (summaryAlbums.isNotEmpty()) {
+                        synchronized(albumCandidates) {
+                            val existingIds = albumCandidates.mapTo(mutableSetOf()) { it.browseId }
+                            summaryAlbums.filterTo(albumCandidates) { it.browseId !in existingIds }
+                        }
+                    }
+                }
+                val songItemsRaw = rawItems.filterIsInstance<SongItem>()
+                val nonSongItemsDropped = rawItems.size - songItemsRaw.size
+                val albumsDropped = rawItems.count { it is AlbumItem }
+                val playlistsDropped = rawItems.count { it is PlaylistItem }
+                val artistsDropped = rawItems.count { it is ArtistItem }
+                val videoSongItems = songItemsRaw.count { song ->
+                    val musicVideoType =
+                        song.endpoint
+                            ?.watchEndpointMusicSupportedConfigs
+                            ?.watchEndpointMusicConfig
+                            ?.musicVideoType
+                    musicVideoType == MUSIC_VIDEO_TYPE_OMV || musicVideoType == MUSIC_VIDEO_TYPE_UGC
+                }
+                val candidates = songItemsRaw.distinctBy { it.id }
+                Timber.tag("SpotifyMatching").d(
+                    "RESULTS [%s]: raw=%d, nonSongItemsDropped=%d (albums=%d playlists=%d artists=%d), videoSongItems=%d, songItems=%d, distinctSongItems=%d",
+                    mode,
+                    rawItems.size,
+                    nonSongItemsDropped,
+                    albumsDropped,
+                    playlistsDropped,
+                    artistsDropped,
+                    videoSongItems,
+                    songItemsRaw.size,
+                    candidates.size,
+                )
+                totalCandidates.addAndGet(candidates.size)
+                return decide(candidates)?.also { lastDecision.set(it) }
             }
 
             suspend fun searchOneByOne() =
-                attempts.firstNotNullOfOrNull { (searchText, mode) ->
-                    search(searchText, mode)?.takeIf { it.accepted != null }
+                attempts.withIndex().firstNotNullOfOrNull { (idx, attempt) ->
+                    search(attempt.first, attempt.second, idx + 1)?.takeIf { it.accepted != null }
                 }
 
             suspend fun searchAllAtOnce() =
                 coroutineScope {
-                    val searches = attempts.map { (searchText, mode) -> async { search(searchText, mode) } }
+                    val searches =
+                        attempts.mapIndexed { idx, (searchText, mode) ->
+                            async { search(searchText, mode, idx + 1) }
+                        }
                     try {
                         searches.firstNotNullOfOrNull { it.await()?.takeIf { decision -> decision.accepted != null } }
                     } finally {
@@ -369,7 +439,7 @@ object SpotifyPlaybackResolver {
                     }
                 }
 
-            val decision =
+            val searchDecision =
                 when (priority) {
                     MatchPriority.PLAYING -> {
                         playingSearches.incrementAndGet()
@@ -396,6 +466,26 @@ object SpotifyPlaybackResolver {
                         }
                 }
 
+            val decision =
+                searchDecision?.takeIf { it.accepted != null }
+                    ?: run {
+                        val fallbackAlbums = synchronized(albumCandidates) { albumCandidates.toList() }
+                        if (fallbackAlbums.isEmpty()) {
+                            searchDecision
+                        } else {
+                            resolveFromAlbumCandidates(
+                                albumCandidates = fallbackAlbums,
+                                trackTitle = track.name,
+                                trackArtists = artistsList,
+                                trackAlbum = track.album?.name,
+                                decide = ::decide,
+                                fetchAlbumSongs = { browseId ->
+                                    YouTube.album(browseId).map { it.songs }
+                                },
+                            ) ?: searchDecision
+                        }
+                    }
+
             val (best, score) =
                 decision?.accepted?.let { it to decision.score } ?: run {
                     storedFallback?.let { fallback ->
@@ -412,7 +502,35 @@ object SpotifyPlaybackResolver {
                             lastFailure.get(),
                         )
                     }
-                    Timber.tag("SpotifyMatching").w("REJECTED '${track.name}': no candidate was accepted")
+                    val candidateCount = totalCandidates.get()
+                    val reason = lastDecision.get()?.reason ?: if (candidateCount == 0) "empty search results" else "no candidate was accepted"
+                    val topRejected =
+                        synchronized(rejectedDiagnostics) {
+                            rejectedDiagnostics
+                                .sortedWith(
+                                    compareByDescending<SpotifySearchScorer.CandidateRejectInfo> { it.score ?: it.titleSim }
+                                        .thenByDescending { it.titleSim },
+                                )
+                                .distinctBy { it.id }
+                                .take(3)
+                        }
+                    val topRejectedText =
+                        if (topRejected.isEmpty()) {
+                            ""
+                        } else {
+                            topRejected.withIndex().joinToString(separator = "\n", prefix = "\n") { (idx, c) ->
+                                val artists = c.artists.joinToString(", ")
+                                val sim = "%.3f".format(Locale.US, c.titleSim)
+                                val durDelta = c.durDeltaSec?.let { "${it}s" } ?: "n/a"
+                                val scoreText = c.score?.let { "%.3f".format(Locale.US, it) } ?: "n/a"
+                                "  #${idx + 1} [${c.pass}] id=${c.id} title='${c.title}' artists=[$artists] " +
+                                    "dur=${c.durationSec}s reason=${c.reason} titleSim=$sim durDelta=$durDelta score=$scoreText"
+                            }
+                        }
+                    Timber.tag("SpotifyMatching").w(
+                        "REJECTED '${track.name}': reason='$reason', candidates=$candidateCount, " +
+                            "failedSearches=${failedSearches.get()}, lastFailure=${lastFailure.get()?.message}$topRejectedText",
+                    )
                     return@withContext null
                 }
             Timber.tag("SpotifyMatching").i(
@@ -478,6 +596,212 @@ enum class MatchPriority {
 }
 
 private enum class SearchMode { SONGS, SUMMARY }
+
+private const val MAX_ALBUM_FALLBACK_CANDIDATES = 2
+private val ALBUM_ARTIST_SEPARATOR = Regex("""[,;&/／・|]|\s+(?:feat\.?|ft\.?|and)\s+""", RegexOption.IGNORE_CASE)
+private val ALBUM_VARIANT_CONFLICT_TOKENS = setOf("instrumental", "karaoke", "acoustic", "remix", "cover")
+private val ALBUM_VARIANT_REGEXES =
+    ALBUM_VARIANT_CONFLICT_TOKENS.associateWith { token ->
+        Regex("""\b${Regex.escape(token)}\b""", RegexOption.IGNORE_CASE)
+    }
+
+internal data class AlbumFallbackEvaluation(
+    val album: AlbumItem,
+    val reason: String,
+    val selected: Boolean,
+    val rank: Int = 0,
+)
+
+private fun findConflictingAlbumVariant(
+    albumTitle: String,
+    expectedTexts: List<String>,
+): String? =
+    ALBUM_VARIANT_CONFLICT_TOKENS.firstOrNull { token ->
+        val regex = ALBUM_VARIANT_REGEXES.getValue(token)
+        regex.containsMatchIn(albumTitle) && expectedTexts.none { regex.containsMatchIn(it) }
+    }
+
+internal fun evaluateAlbumCandidates(
+    albumCandidates: List<AlbumItem>,
+    trackTitle: String,
+    trackArtists: List<String>,
+    trackAlbum: String?,
+): List<AlbumFallbackEvaluation> {
+    val distinctAlbums = albumCandidates.distinctBy { it.browseId }
+    val expectedArtists =
+        trackArtists
+            .flatMap { it.split(ALBUM_ARTIST_SEPARATOR) }
+            .map(SpotifyPageTargets::normalizeArtistName)
+            .filter { it.length >= 2 }
+            .distinct()
+    val titleTargets =
+        listOfNotNull(trackTitle, trackAlbum)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+    val provisional =
+        distinctAlbums.map { album ->
+            val conflictingToken = findConflictingAlbumVariant(album.title, titleTargets)
+            if (conflictingToken != null) {
+                return@map AlbumFallbackEvaluation(album = album, reason = "variantConflict:$conflictingToken", selected = false)
+            }
+            if (expectedArtists.isEmpty()) {
+                return@map AlbumFallbackEvaluation(album = album, reason = "artistMismatch", selected = false)
+            }
+            if (titleTargets.isEmpty()) {
+                return@map AlbumFallbackEvaluation(album = album, reason = "titleMismatch", selected = false)
+            }
+
+            val albumArtists =
+                album.artists
+                    .orEmpty()
+                    .flatMap { it.name.split(ALBUM_ARTIST_SEPARATOR) }
+                    .map(SpotifyPageTargets::normalizeArtistName)
+                    .filter { it.length >= 2 }
+            val exactArtistMatch = albumArtists.any { it in expectedArtists }
+            val partialArtistMatch =
+                exactArtistMatch ||
+                    albumArtists.any { cand ->
+                        expectedArtists.any { exp ->
+                            cand.contains(exp) || (cand.length >= 3 && exp.contains(cand))
+                        }
+                    }
+            if (!partialArtistMatch) {
+                return@map AlbumFallbackEvaluation(album = album, reason = "artistMismatch", selected = false)
+            }
+
+            val normAlbumTitle = SpotifyPageTargets.normalizeAlbumName(album.title)
+            val cleanTitleMatch = titleTargets.any { SpotifyPageTargets.isCleanTitleMatch(album.title, it) }
+            val substringTitleMatch =
+                cleanTitleMatch ||
+                    titleTargets.any { target ->
+                        val normTarget = SpotifyPageTargets.normalizeAlbumName(target)
+                        minOf(normAlbumTitle.length, normTarget.length) >= 3 &&
+                            (normAlbumTitle.contains(normTarget) || normTarget.contains(normAlbumTitle))
+                    }
+            if (!substringTitleMatch) {
+                return@map AlbumFallbackEvaluation(album = album, reason = "titleMismatch", selected = false)
+            }
+
+            val rank = (if (cleanTitleMatch) 2 else 0) + (if (exactArtistMatch) 1 else 0)
+            AlbumFallbackEvaluation(album = album, reason = "pending", selected = false, rank = rank)
+        }
+
+    val selectedIds =
+        provisional
+            .filter { it.reason == "pending" }
+            .sortedByDescending { it.rank }
+            .take(MAX_ALBUM_FALLBACK_CANDIDATES)
+            .mapTo(mutableSetOf()) { it.album.browseId }
+
+    return provisional.map { eval ->
+        if (eval.reason != "pending") {
+            eval
+        } else if (eval.album.browseId in selectedIds) {
+            eval.copy(reason = "selected", selected = true)
+        } else {
+            eval.copy(reason = "overLimit", selected = false)
+        }
+    }
+}
+
+internal fun filterMatchingAlbumCandidates(
+    albumCandidates: List<AlbumItem>,
+    trackTitle: String,
+    trackArtists: List<String>,
+    trackAlbum: String?,
+): List<AlbumItem> =
+    evaluateAlbumCandidates(albumCandidates, trackTitle, trackArtists, trackAlbum)
+        .filter { it.selected }
+        .sortedByDescending { it.rank }
+        .map { it.album }
+
+internal suspend fun resolveFromAlbumCandidates(
+    albumCandidates: List<AlbumItem>,
+    trackTitle: String,
+    trackArtists: List<String>,
+    trackAlbum: String?,
+    decide: (List<SongItem>) -> SpotifySearchScorer.CandidateDecision<SongItem>?,
+    fetchAlbumSongs: suspend (String) -> Result<List<SongItem>>,
+): SpotifySearchScorer.CandidateDecision<SongItem>? {
+    val distinctAlbums = albumCandidates.distinctBy { it.browseId }
+    val evaluations = evaluateAlbumCandidates(distinctAlbums, trackTitle, trackArtists, trackAlbum)
+    evaluations.forEach { eval ->
+        val artists = eval.album.artists.orEmpty().joinToString(", ") { it.name }
+        Timber.tag("SpotifyMatching").d(
+            "ALBUM FALLBACK CANDIDATE: browseId=%s title='%s' artists=[%s] decision=%s",
+            eval.album.browseId,
+            eval.album.title,
+            artists,
+            eval.reason,
+        )
+    }
+    val matchingAlbums =
+        evaluations
+            .filter { it.selected }
+            .sortedByDescending { it.rank }
+            .map { it.album }
+    if (matchingAlbums.isEmpty()) return null
+
+    Timber.tag("SpotifyMatching").d(
+        "ALBUM FALLBACK: checking %d/%d album candidate(s) for '%s'",
+        matchingAlbums.size,
+        distinctAlbums.size,
+        trackTitle,
+    )
+
+    for (album in matchingAlbums) {
+        val songs =
+            try {
+                val result = fetchAlbumSongs(album.browseId)
+                if (result.isFailure) {
+                    Timber.tag("SpotifyMatching").w(
+                        result.exceptionOrNull(),
+                        "ALBUM FALLBACK: failed to open browseId=%s title='%s'",
+                        album.browseId,
+                        album.title,
+                    )
+                    continue
+                }
+                result.getOrNull().orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag("SpotifyMatching").w(
+                    e,
+                    "ALBUM FALLBACK: failed to open browseId=%s title='%s'",
+                    album.browseId,
+                    album.title,
+                )
+                continue
+            }
+
+        Timber.tag("SpotifyMatching").d(
+            "ALBUM FALLBACK: opening browseId=%s title='%s' -> songs=%d",
+            album.browseId,
+            album.title,
+            songs.size,
+        )
+        if (songs.isEmpty()) continue
+
+        val candidateDecision = decide(songs)?.takeIf { it.accepted != null }
+        if (candidateDecision != null) {
+            val accepted = candidateDecision.accepted!!
+            Timber.tag("SpotifyMatching").i(
+                "ALBUM FALLBACK ACCEPTED: browseId=%s songId=%s title='%s'",
+                album.browseId,
+                accepted.id,
+                accepted.title,
+            )
+            return candidateDecision
+        } else {
+            Timber.tag("SpotifyMatching").d("ALBUM FALLBACK: no match in %s", album.browseId)
+        }
+    }
+
+    return null
+}
 
 private val SPACED_LETTERS = Regex("(?<![\\p{L}\\p{N}])(?:[\\p{L}\\p{N}] ){2,}[\\p{L}\\p{N}](?![\\p{L}\\p{N}])")
 

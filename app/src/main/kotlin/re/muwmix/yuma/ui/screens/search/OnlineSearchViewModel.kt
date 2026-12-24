@@ -16,8 +16,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,6 +35,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import re.muwmix.yuma.aicontentfilter.FilterAiContentUseCase
 import re.muwmix.yuma.aicontentfilter.LoadAiContentFilterPolicyUseCase
 import re.muwmix.yuma.constants.HideExplicitKey
@@ -38,11 +44,8 @@ import re.muwmix.yuma.constants.OnlineSearchEngine
 import re.muwmix.yuma.constants.OnlineSearchEngineKey
 import re.muwmix.yuma.extensions.toEnum
 import re.muwmix.yuma.innertube.YouTube
-import re.muwmix.yuma.innertube.SearchFilter.Companion.FILTER_ALBUM
 import re.muwmix.yuma.innertube.SearchFilter.Companion.FILTER_ARTIST
-import re.muwmix.yuma.innertube.SearchFilter.Companion.FILTER_COMMUNITY_PLAYLIST
 import re.muwmix.yuma.innertube.SearchFilter.Companion.FILTER_FEATURED_PLAYLIST
-import re.muwmix.yuma.innertube.SearchFilter.Companion.FILTER_SONG
 import re.muwmix.yuma.innertube.SearchFilter.Companion.FILTER_VIDEO
 import re.muwmix.yuma.innertube.models.ArtistItem
 import re.muwmix.yuma.innertube.models.SongItem
@@ -56,6 +59,7 @@ import re.muwmix.yuma.spotify.SpotifyPageTargets
 import re.muwmix.yuma.spotify.models.SpotifySearchResult
 import re.muwmix.yuma.ui.screens.search.OnlineSearchResultArgument
 import re.muwmix.yuma.ui.screens.search.decodeOnlineSearchQuery
+import re.muwmix.yuma.utils.NetworkConnectivityObserver
 import re.muwmix.yuma.utils.PreferenceStore
 import re.muwmix.yuma.utils.dataStore
 import re.muwmix.yuma.utils.get
@@ -68,6 +72,11 @@ enum class OnlineSearchSort {
     VIEWS,
 }
 
+enum class SearchLoadError {
+    OFFLINE,
+    FAILED,
+}
+
 @HiltViewModel
 class OnlineSearchViewModel
     @Inject
@@ -76,6 +85,7 @@ class OnlineSearchViewModel
         savedStateHandle: SavedStateHandle,
         private val loadAiContentFilterPolicy: LoadAiContentFilterPolicyUseCase,
         private val filterAiContent: FilterAiContentUseCase,
+        private val networkConnectivityObserver: NetworkConnectivityObserver,
     ) : ViewModel() {
         val query =
             decodeOnlineSearchQuery(
@@ -84,13 +94,23 @@ class OnlineSearchViewModel
         val filter = MutableStateFlow<YouTube.SearchFilter?>(null)
         val sort = MutableStateFlow(OnlineSearchSort.DEFAULT)
         var summaryPage by mutableStateOf<SearchSummaryPage?>(null)
+        var summaryError by mutableStateOf<SearchLoadError?>(null)
+            private set
+        var isSummaryLoading by mutableStateOf(false)
+            private set
         val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
+        val filterErrorMap = mutableStateMapOf<String, SearchLoadError>()
 
         private val _spotifyResult = MutableStateFlow<SpotifySearchResult?>(null)
         val spotifyResult: StateFlow<SpotifySearchResult?> = _spotifyResult.asStateFlow()
 
         private val _isSpotifyLoading = MutableStateFlow(false)
         val isSpotifyLoading: StateFlow<Boolean> = _isSpotifyLoading.asStateFlow()
+
+        private val _spotifyError = MutableStateFlow<SearchLoadError?>(null)
+        val spotifyError: StateFlow<SearchLoadError?> = _spotifyError.asStateFlow()
+
+        private var spotifySearchJob: Job? = null
 
         private val _openArtistEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
         val openArtistEvents: SharedFlow<String> = _openArtistEvents.asSharedFlow()
@@ -109,16 +129,6 @@ class OnlineSearchViewModel
                         ),
                 )
 
-        private val allModeFilters =
-            listOf(
-                FILTER_SONG,
-                FILTER_VIDEO,
-                FILTER_ALBUM,
-                FILTER_ARTIST,
-                FILTER_COMMUNITY_PLAYLIST,
-                FILTER_FEATURED_PLAYLIST,
-            )
-        private var isSummaryLoading = false
         private val loadingFilters = mutableSetOf<String>()
 
         init {
@@ -128,9 +138,14 @@ class OnlineSearchViewModel
                         if (filter.value == FILTER_VIDEO || filter.value == FILTER_FEATURED_PLAYLIST) {
                             filter.value = null
                         }
-                        launch(Dispatchers.IO) {
-                            loadSpotifySearchIfNeeded()
-                        }
+                        spotifySearchJob?.cancel()
+                        spotifySearchJob =
+                            viewModelScope.launch(Dispatchers.IO) {
+                                loadSpotifySearchIfNeeded()
+                            }
+                    } else {
+                        spotifySearchJob?.cancel()
+                        spotifySearchJob = null
                     }
                 }
             }
@@ -143,14 +158,52 @@ class OnlineSearchViewModel
                         launch {
                             loadSummaryIfNeeded()
                         }
-                        allModeFilters.forEach { allModeFilter ->
-                            launch {
-                                loadFilterIfNeeded(allModeFilter)
-                            }
-                        }
                     } else {
                         launch {
                             loadFilterIfNeeded(selectedFilter)
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun Throwable.toSearchLoadError(): SearchLoadError {
+            if (!networkConnectivityObserver.isCurrentlyConnected()) return SearchLoadError.OFFLINE
+            var cause: Throwable? = this
+            while (cause != null) {
+                if (
+                    cause is UnknownHostException ||
+                    cause is ConnectException ||
+                    cause is NoRouteToHostException
+                ) {
+                    return SearchLoadError.OFFLINE
+                }
+                cause = cause.cause
+            }
+            return SearchLoadError.FAILED
+        }
+
+        fun retry() {
+            when (searchEngine.value) {
+                OnlineSearchEngine.SPOTIFY -> {
+                    spotifySearchJob?.cancel()
+                    _spotifyError.value = null
+                    spotifySearchJob =
+                        viewModelScope.launch(Dispatchers.IO) {
+                            loadSpotifySearchIfNeeded()
+                        }
+                }
+                OnlineSearchEngine.YOUTUBE_MUSIC -> {
+                    val activeFilter = filter.value
+                    if (activeFilter == null) {
+                        summaryError = null
+                        viewModelScope.launch {
+                            loadSummaryIfNeeded()
+                        }
+                    } else {
+                        filterErrorMap.remove(activeFilter.value)
+                        viewModelScope.launch {
+                            loadFilterIfNeeded(activeFilter)
                         }
                     }
                 }
@@ -174,31 +227,44 @@ class OnlineSearchViewModel
         private suspend fun loadSpotifySearchIfNeeded() {
             if (!Spotify.isAuthenticated() || query.isBlank()) return
             if (_spotifyResult.value != null || _isSpotifyLoading.value) return
+            if (!networkConnectivityObserver.isCurrentlyConnected()) {
+                Timber.w("[OnlineSearch] spotify_search_skipped reason=offline queryLen=%d", query.length)
+                _spotifyError.value = SearchLoadError.OFFLINE
+                return
+            }
 
             _isSpotifyLoading.value = true
+            _spotifyError.value = null
             try {
-                Spotify.search(
-                    query = query,
-                    types = listOf("track", "album", "artist", "playlist"),
-                    limit = 20,
-                ).onSuccess { result ->
+                withTimeout(20_000L) {
+                    Spotify.search(
+                        query = query,
+                        types = listOf("track", "album", "artist", "playlist"),
+                        limit = 20,
+                    )
+                }.onSuccess { result ->
                     _spotifyResult.value = result
-                    Timber.tag("SpotifySync").d(
-                        "search_ok tracks=%d albums=%d artists=%d playlists=%d",
+                    _spotifyError.value = null
+                    Timber.d(
+                        "[OnlineSearch] spotify_search_ok tracks=%d albums=%d artists=%d playlists=%d",
                         result.tracks?.items?.size ?: 0,
                         result.albums?.items?.size ?: 0,
                         result.artists?.items?.size ?: 0,
                         result.playlists?.items?.size ?: 0,
                     )
                 }.onFailure { error ->
-                    Timber.tag("SpotifySync").w(
+                    Timber.w(
                         error,
-                        "search_failed error=%s message=%s",
+                        "[OnlineSearch] spotify_search_failed error=%s message=%s",
                         error::class.simpleName,
                         error.message,
                     )
                     reportException(error)
+                    _spotifyError.value = error.toSearchLoadError()
                 }
+            } catch (e: TimeoutCancellationException) {
+                Timber.w(e, "[OnlineSearch] spotify_search_timeout")
+                _spotifyError.value = SearchLoadError.FAILED
             } catch (e: CancellationException) {
                 throw e
             } finally {
@@ -210,9 +276,9 @@ class OnlineSearchViewModel
             viewModelScope.launch(Dispatchers.IO) {
                 val searchResult = YouTube.search(artistName, FILTER_ARTIST)
                 searchResult.onFailure { error ->
-                    Timber.tag("SpotifySync").w(
+                    Timber.w(
                         error,
-                        "artist_resolve_failed error=%s",
+                        "[OnlineSearch] spotify_artist_resolve_failed error=%s",
                         error::class.simpleName,
                     )
                 }
@@ -228,15 +294,21 @@ class OnlineSearchViewModel
                 if (match != null) {
                     _openArtistEvents.emit(match.id)
                 } else {
-                    Timber.tag("SpotifySync").d("artist_resolve_no_match")
+                    Timber.d("[OnlineSearch] spotify_artist_resolve_no_match")
                 }
             }
         }
 
         private suspend fun loadSummaryIfNeeded() {
             if (summaryPage != null || isSummaryLoading) return
+            if (!networkConnectivityObserver.isCurrentlyConnected()) {
+                Timber.w("[OnlineSearch] yt_summary_skipped reason=offline queryLen=%d", query.length)
+                summaryError = SearchLoadError.OFFLINE
+                return
+            }
 
             isSummaryLoading = true
+            summaryError = null
             try {
                 YouTube
                     .searchSummary(query)
@@ -255,8 +327,17 @@ class OnlineSearchViewModel
                                             .takeIf { filteredSummary -> filteredSummary.items.isNotEmpty() }
                                     },
                             )
+                        summaryError = null
                     }.onFailure {
+                        val loadError = it.toSearchLoadError()
+                        Timber.w(
+                            it,
+                            "[OnlineSearch] yt_summary_failed errorType=%s queryLen=%d",
+                            loadError.name,
+                            query.length,
+                        )
                         reportException(it)
+                        summaryError = loadError
                     }
             } finally {
                 isSummaryLoading = false
@@ -265,7 +346,18 @@ class OnlineSearchViewModel
 
         private suspend fun loadFilterIfNeeded(filter: YouTube.SearchFilter) {
             val filterKey = filter.value
-            if (viewStateMap.containsKey(filterKey) || !loadingFilters.add(filterKey)) return
+            if (viewStateMap.containsKey(filterKey) || filterKey in loadingFilters) return
+            if (!networkConnectivityObserver.isCurrentlyConnected()) {
+                Timber.w(
+                    "[OnlineSearch] yt_filter_skipped filter=%s reason=offline queryLen=%d",
+                    filterKey,
+                    query.length,
+                )
+                filterErrorMap[filterKey] = SearchLoadError.OFFLINE
+                return
+            }
+            loadingFilters.add(filterKey)
+            filterErrorMap.remove(filterKey)
 
             try {
                 YouTube
@@ -287,8 +379,18 @@ class OnlineSearchViewModel
                                 ),
                                 result.continuation,
                             )
+                        filterErrorMap.remove(filterKey)
                     }.onFailure {
+                        val loadError = it.toSearchLoadError()
+                        Timber.w(
+                            it,
+                            "[OnlineSearch] yt_filter_failed filter=%s errorType=%s queryLen=%d",
+                            filterKey,
+                            loadError.name,
+                            query.length,
+                        )
                         reportException(it)
+                        filterErrorMap[filterKey] = loadError
                     }
             } finally {
                 loadingFilters.remove(filterKey)
@@ -304,7 +406,15 @@ class OnlineSearchViewModel
                 val continuation = viewState.continuation
                 if (continuation != null) {
                     val searchResult =
-                        YouTube.searchContinuation(continuation).getOrNull() ?: return@launch
+                        YouTube
+                            .searchContinuation(continuation)
+                            .onFailure {
+                                Timber.w(
+                                    it,
+                                    "[OnlineSearch] yt_continuation_failed filter=%s",
+                                    filter,
+                                )
+                            }.getOrNull() ?: return@launch
                     val aiContentFilterPolicy = loadAiContentFilterPolicy()
                     val continuedItems =
                         filterAiContent(

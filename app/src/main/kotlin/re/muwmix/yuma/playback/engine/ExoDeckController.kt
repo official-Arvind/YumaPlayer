@@ -13,6 +13,7 @@
 
 package re.muwmix.yuma.playback.engine
 
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
 import re.muwmix.yuma.audiodsp.AutomixPlan
@@ -97,7 +98,7 @@ class ExoDeckController(
                     p to it.djFilter
                 } ?: run {
                     val p = service.createSecondaryCrossfadePlayer()
-                    val f = service.djFilterFor(p) ?: DjFilterAudioProcessor().also { filter -> service.djFilterByPlayer[p] = filter }
+                    val f = service.djFilterFor(p) ?: DjFilterAudioProcessor().also { filter -> service.playerEngineHolder.djFilterByPlayer[p] = filter }
                     p to f
                 }
 
@@ -114,6 +115,17 @@ class ExoDeckController(
             secondaryPlayer.volume = 0f
             secondaryPlayer.playWhenReady = false
             secondaryPlayer.pauseAtEndOfMediaItems = true
+            val activeSessionId = activeDeck.player.audioSessionId
+            val previousSessionId = secondaryPlayer.audioSessionId
+            if (activeSessionId != C.AUDIO_SESSION_ID_UNSET && activeSessionId != 0 && previousSessionId != activeSessionId) {
+                secondaryPlayer.setAudioSessionId(activeSessionId)
+            }
+            Timber.tag(PlaybackConstants.TAG).i(
+                "Crossfade prepareNext audioSessionId: %d -> %d (result=%d)",
+                previousSessionId,
+                activeSessionId,
+                secondaryPlayer.audioSessionId,
+            )
             secondaryPlayer.prepare()
             true
         }.onFailure { error ->
@@ -142,11 +154,11 @@ class ExoDeckController(
         // once, so anything above unity on a single deck already overflows the pair. The reference
         // clamps to 1f here and keeps its normalisation off by default.
         outgoing.isIncoming = false
-        outgoing.baseVolume = service.crossfadeBaseVolume
+        outgoing.baseVolume = service.crossfadeState.crossfadeBaseVolume
         outgoing.maxGainFactor = 1f
 
         incoming.isIncoming = true
-        incoming.baseVolume = service.crossfadeIncomingBaseVolume
+        incoming.baseVolume = service.crossfadeState.crossfadeIncomingBaseVolume
         incoming.maxGainFactor = 1f
 
         outgoing.partner = incoming
@@ -162,7 +174,7 @@ class ExoDeckController(
         } else {
             incoming.player.playbackParameters = service.player.playbackParameters
         }
-        incoming.player.playWhenReady = service.crossfadePlaybackRequested
+        incoming.player.playWhenReady = service.crossfadeState.crossfadePlaybackRequested
     }
 
     override fun completeHandoff() {
@@ -265,7 +277,8 @@ class ExoDeckController(
         runCatching { playerToRelease.clearMediaItems() }
         runCatching { playerToRelease.release() }
         service.unregisterStreamInspector(playerToRelease)
-        service.djFilterByPlayer.remove(playerToRelease)
+        service.playerEngineHolder.djFilterByPlayer.remove(playerToRelease)
+        service.crossmixProcessorByPlayer.remove(playerToRelease)
     }
 
     fun releaseReserveDeck() {
@@ -274,7 +287,8 @@ class ExoDeckController(
         deck.clearAutomation()
         val player = deck.player
         runCatching { service.unregisterStreamInspector(player) }
-        runCatching { service.djFilterByPlayer.remove(player) }
+        runCatching { service.playerEngineHolder.djFilterByPlayer.remove(player) }
+        runCatching { service.crossmixProcessorByPlayer.remove(player) }
         runCatching { player.release() }
     }
 }

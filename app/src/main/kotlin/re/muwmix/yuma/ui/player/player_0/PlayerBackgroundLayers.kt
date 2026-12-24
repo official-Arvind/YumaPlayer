@@ -47,6 +47,7 @@ import re.muwmix.yuma.ui.player.ambient.FollowPicture
 import re.muwmix.yuma.ui.player.ambient.LocalAmbientColors
 import re.muwmix.yuma.ui.player.ambient.rememberAmbientColors
 import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
+import re.muwmix.yuma.ui.player.video.LocalResolvedTrackVideo
 import re.muwmix.yuma.ui.state.PlayerUiState
 
 @Composable
@@ -58,6 +59,7 @@ fun PlayerBackgroundLayers(
     expansionFractionProvider: () -> Float = { 1f },
     lyricsFractionProvider: () -> Float = { if (state.isLyricsVisible) 1f else 0f },
     queueFractionProvider: () -> Float = { 0f },
+    isVideoActive: Boolean = false,
     onColorsExtracted: (vibrant: Int, darkMuted: Int, gradient: Int) -> Unit = { _, _, _ -> },
     likeBurst: LikeBurstState? = null,
     onAction: (PlayerAction) -> Unit = {},
@@ -67,21 +69,23 @@ fun PlayerBackgroundLayers(
     val currentExpansionProvider by rememberUpdatedState(expansionFractionProvider)
     val currentLyricsProvider by rememberUpdatedState(lyricsFractionProvider)
     val currentQueueProvider by rememberUpdatedState(queueFractionProvider)
+    val currentIsVideoActive by rememberUpdatedState(isVideoActive)
 
     val sharedCanvasController = LocalCanvasPlaybackController.current
     val hasSharedCanvasController = sharedCanvasController != null
     val isCanvasActive by remember(hasSharedCanvasController) {
         derivedStateOf {
-            hasSharedCanvasController &&
+            !currentIsVideoActive &&
+                hasSharedCanvasController &&
                 currentCanvasState.isCanvasEnabled &&
                 currentCanvasState.artwork != null &&
                 currentExpansionProvider() > 0.05f
         }
     }
-    val hasAnyBackdropEffect = state.isBlurBackgroundEnabled || state.isLiveBackgroundEnabled
     val isCanvasVideoReady = sharedCanvasController?.isVideoReady == true
-    val isLiveCanvasReady = hasAnyBackdropEffect && isCanvasActive && isCanvasVideoReady
-    val effectiveLiveBackground = state.isLiveBackgroundEnabled || isLiveCanvasReady
+    val isLiveMediaReady = (state.isBlurBackgroundEnabled || state.isLiveBackgroundEnabled) &&
+        ((isCanvasActive && isCanvasVideoReady) || isVideoActive)
+    val effectiveLiveBackground = state.isLiveBackgroundEnabled || isLiveMediaReady
     val currentEffectiveLiveBackground by rememberUpdatedState(effectiveLiveBackground)
 
     val blurOverlayAlpha by animateFloatAsState(
@@ -163,23 +167,29 @@ fun PlayerBackgroundLayers(
     val canvasGlassState = LocalCanvasGlassState.current
     val glassConfig = LocalGlassConfig.current
     val isFullScreenCanvasBackdrop = state.isImmersiveEnabled || coverMorphState != null
-    val isCanvasBlurMode = hasAnyBackdropEffect &&
+    val isCanvasBlurMode = state.isBlurBackgroundEnabled &&
             !glassConfig.disableBlur &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             canvasGlassState != null
+    val isVideoOrCanvasWanted = (isCanvasActive || isVideoActive) && isFullScreenCanvasBackdrop
+    val isVideoOrCanvasReady = isCanvasVideoReady || isVideoActive
 
     val canvasMirrorVideoAlpha by animateFloatAsState(
-        targetValue = if (isCanvasBlurMode && isCanvasActive && isCanvasVideoReady && isFullScreenCanvasBackdrop) 1f else 0f,
+        targetValue = if (isCanvasBlurMode && isVideoOrCanvasWanted && isVideoOrCanvasReady) 1f else 0f,
         animationSpec = tween(durationMillis = 650),
         label = "CanvasLiveBlurAlpha",
     )
     val currentCanvasMirrorVideoAlpha by rememberUpdatedState(canvasMirrorVideoAlpha)
+    val mirrorOverlayFraction: () -> Float = {
+        val queueFadeFraction = ((currentQueueProvider() - 0.85f) / 0.10f).coerceIn(0f, 1f)
+        maxOf(currentLyricsProvider(), queueFadeFraction)
+    }
     val effectiveCanvasMirrorAlpha: () -> Float = {
         if (!isCanvasBlurMode) {
             0f
         } else {
             val sheetFade = canvasSheetFade(currentExpansionProvider())
-            val overlayFade = (1f - maxOf(currentLyricsProvider(), currentQueueProvider())).coerceIn(0f, 1f)
+            val overlayFade = (1f - mirrorOverlayFraction()).coerceIn(0f, 1f)
             (currentCanvasMirrorVideoAlpha * sheetFade * overlayFade).coerceIn(0f, 1f)
         }
     }
@@ -207,7 +217,7 @@ fun PlayerBackgroundLayers(
                         alpha = (1f - effectiveCanvasMirrorAlpha()).coerceIn(0f, 1f)
                     },
                 running = isLayerOnScreen,
-                speedMultiplier = if (isLiveCanvasReady) 2.2f else 1f,
+                speedMultiplier = if (isLiveMediaReady) 2.2f else 1f,
             )
             Spacer(
                 modifier = Modifier
@@ -238,8 +248,26 @@ fun PlayerBackgroundLayers(
             }
         }
 
+        LaunchedEffect(
+            state.isBlurBackgroundEnabled,
+            state.isLiveBackgroundEnabled,
+            state.isPlaying,
+            isCanvasActive,
+            isCanvasVideoReady,
+            isVideoActive,
+            isLayerOnScreen,
+        ) {
+            if (!(state.isBlurBackgroundEnabled || state.isLiveBackgroundEnabled) ||
+                !state.isPlaying ||
+                !isLayerOnScreen ||
+                ((!isCanvasActive || !isCanvasVideoReady) && !isVideoActive)
+            ) {
+                ambientColors.endLive()
+            }
+        }
+
         val shouldRenderHeavyBackground by remember {
-            derivedStateOf { currentExpansionProvider() > 0.05f }
+            derivedStateOf { currentExpansionProvider() > 0.005f }
         }
 
         if (!shouldRenderHeavyBackground) {
@@ -258,21 +286,15 @@ fun PlayerBackgroundLayers(
             )
         }
 
-        LaunchedEffect(isCanvasActive, isCanvasVideoReady) {
-            if (!isCanvasActive || !isCanvasVideoReady) {
-                ambientColors.endLive()
-            }
-        }
-
         if (isCanvasBlurMode) {
             CanvasLiveBlurLayer(
                 canvasGlassState = canvasGlassState,
-                wanted = isCanvasActive && isFullScreenCanvasBackdrop,
-                isVideoReady = isCanvasVideoReady,
+                wanted = isVideoOrCanvasWanted,
+                isVideoReady = isVideoOrCanvasReady,
                 expansionFractionProvider = expansionFractionProvider,
-                overlayFractionProvider = { maxOf(currentLyricsProvider(), currentQueueProvider()) },
+                overlayFractionProvider = mirrorOverlayFraction,
                 upright = state.isImmersiveEnabled || coverMorphState != null,
-                coverRectProvider = { coverMorphState?.targetRect() },
+                coverRectProvider = { coverMorphState?.immersiveRect() },
                 magnifyProvider = { 1f },
                 videoAlphaProvider = { currentCanvasMirrorVideoAlpha },
                 modifier = Modifier.fillMaxSize(),
@@ -300,6 +322,16 @@ fun PlayerBackgroundLayers(
                 modifier = Modifier.align(Alignment.TopCenter),
                 likeBurst = likeBurst,
                 onAction = onAction
+            )
+        } else if (state.isImmersiveEnabled && LocalResolvedTrackVideo.current?.hasCandidate == true) {
+            ImmersiveVideoLayer(
+                state = state,
+                isOverlayVisible = isOverlayVisible,
+                expansionFractionProvider = expansionFractionProvider,
+                lyricsFractionProvider = lyricsFractionProvider,
+                queueFractionProvider = queueFractionProvider,
+                immersiveAlphaProvider = { immersiveTransitionAlpha },
+                queueArtworkFadeProvider = { queueArtworkFade },
             )
         } else {
             val painters = rememberPlayerBackgroundPainters(

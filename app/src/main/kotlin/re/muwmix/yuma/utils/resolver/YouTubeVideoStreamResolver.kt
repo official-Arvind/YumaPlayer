@@ -11,6 +11,7 @@ import re.muwmix.yuma.constants.VideoQuality
 import re.muwmix.yuma.innertube.YouTube
 import re.muwmix.yuma.innertube.models.YouTubeClient
 import re.muwmix.yuma.innertube.models.response.PlayerResponse
+import re.muwmix.yuma.innertube.network.PlaybackAuthState
 import re.muwmix.yuma.utils.StreamUrlCache
 import timber.log.Timber
 import java.util.Locale
@@ -115,6 +116,49 @@ object YouTubeVideoStreamResolver {
         return (withinTarget + aboveTarget + progressiveRanked).distinctBy { it.itag }
     }
 
+    internal suspend fun ensureVideoAuthState(videoId: String): PlaybackAuthState {
+        val authState = YouTube.currentPlaybackAuthState()
+        return if (authState.hasPlaybackLoginContext) {
+            authState
+        } else {
+            PlaybackAuthCoordinator.ensureVisitorDataReady(
+                videoId = videoId,
+                authState = authState,
+                reason = "youtube-video-playback",
+            )
+        }
+    }
+
+    internal fun orderedVideoClients(
+        preferredStreamClient: PlayerStreamClient,
+        authState: PlaybackAuthState,
+    ): List<YouTubeClient> =
+        PlaybackClientSelector.buildStreamClientOrder(
+            preferredStreamClient = preferredStreamClient,
+            authState = authState,
+            includeVisionOs = true,
+        ).filter { client ->
+            // Prefer clients that reliably return adaptive video streams
+            client != YouTubeClient.ANDROID_MUSIC || authState.hasPlaybackLoginContext
+        }.ifEmpty {
+            listOf(YouTubeClient.ANDROID_VR_NO_AUTH, YouTubeClient.IOS, YouTubeClient.WEB_REMIX)
+        }
+
+    internal suspend fun decipherVideoCandidateUrl(
+        format: PlayerResponse.StreamingData.Format,
+        videoId: String,
+        client: YouTubeClient,
+        authState: PlaybackAuthState,
+    ): String? {
+        if (PlaybackFormatSelector.shouldSkipCipheredWebCandidate(client, format, authState)) return null
+        return PlaybackStreamUrlDecipher.findUrlOrNull(
+            format = format,
+            videoId = videoId,
+            client = client,
+            authState = authState,
+        )
+    }
+
     suspend fun resolveVideoStream(
         videoId: String,
         videoQuality: VideoQuality,
@@ -138,27 +182,9 @@ object YouTubeVideoStreamResolver {
         }
 
         return runCatching {
-            var authState = YouTube.currentPlaybackAuthState()
-            if (!authState.hasPlaybackLoginContext) {
-                authState = PlaybackAuthCoordinator.ensureVisitorDataReady(
-                    videoId = videoId,
-                    authState = authState,
-                    reason = "youtube-video-playback",
-                )
-            }
-
+            val authState = ensureVideoAuthState(videoId)
             val signatureTimestamp = PlaybackStreamUrlDecipher.getSignatureTimestampOrNull(videoId)
-            val orderedClients =
-                PlaybackClientSelector.buildStreamClientOrder(
-                    preferredStreamClient = preferredStreamClient,
-                    authState = authState,
-                    includeVisionOs = true,
-                ).filter { client ->
-                    // Prefer clients that reliably return adaptive video streams
-                    client != YouTubeClient.ANDROID_MUSIC || authState.hasPlaybackLoginContext
-                }.ifEmpty {
-                    listOf(YouTubeClient.ANDROID_VR_NO_AUTH, YouTubeClient.IOS, YouTubeClient.WEB_REMIX)
-                }
+            val orderedClients = orderedVideoClients(preferredStreamClient, authState)
 
             var lastError: Throwable? = null
             for (client in orderedClients.take(6)) {
@@ -194,13 +220,7 @@ object YouTubeVideoStreamResolver {
                     val progressiveItags = response.streamingData?.formats.orEmpty().map { it.itag }.toSet()
 
                     for (candidate in candidates) {
-                        if (PlaybackFormatSelector.shouldSkipCipheredWebCandidate(client, candidate, authState)) continue
-                        val url = PlaybackStreamUrlDecipher.findUrlOrNull(
-                            format = candidate,
-                            videoId = videoId,
-                            client = client,
-                            authState = authState,
-                        ) ?: continue
+                        val url = decipherVideoCandidateUrl(candidate, videoId, client, authState) ?: continue
 
                         val expireSecs = StreamUrlCache.resolveExpireSeconds(
                             apiExpire = response.streamingData?.expiresInSeconds,

@@ -6,8 +6,10 @@ package re.muwmix.yuma.ui.scaffold
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.navigation.NavHostController
 import re.muwmix.yuma.LocalAnimationsDisabled
 import re.muwmix.yuma.constants.UpdateChannel
@@ -16,6 +18,7 @@ import re.muwmix.yuma.ui.component.LocalYumaPopupSheetHost
 import re.muwmix.yuma.ui.component.sheet.yumaSheetBackdropRecession
 import re.muwmix.yuma.ui.navigation.NavigationHost
 import re.muwmix.yuma.ui.screens.recap.RecapTransitionState
+import re.muwmix.yuma.ui.utils.homeBackdropFadeAlpha
 
 @Composable
 internal fun ScaffoldBody(
@@ -29,13 +32,25 @@ internal fun ScaffoldBody(
 ) {
     val menuState = LocalMenuState.current
     val popupSheetHost = LocalYumaPopupSheetHost.current
+    // Discrete derived flag: composition re-runs only when the threshold flips,
+    // while the continuous fraction itself stays in the draw phase below.
+    val playerExpanded by remember(playerExpansionFraction, disableAnimations) {
+        derivedStateOf {
+            !disableAnimations && playerExpansionFraction().coerceIn(0f, 1f) > 0.9f
+        }
+    }
 
     NavigationHost(
         navController = navController,
         topAppBarScrollBehavior = appState.scrollController.topAppBarScrollBehavior,
         glassState = scaffoldGlassState.effectiveGlassState,
         isGlassActive = {
-            if (disableAnimations) true else playerExpansionFraction() < 0.99f
+            if (disableAnimations) {
+                true
+            } else {
+                val glassState = scaffoldGlassState.effectiveGlassState
+                glassState?.hasContent != true || playerExpansionFraction() <= 0.001f
+            }
         },
         updateState = appState.updateState,
         modifier = modifier
@@ -51,14 +66,11 @@ internal fun ScaffoldBody(
                 },
                 alphaProvider = {
                     val playerProgress = if (disableAnimations) 0f else playerExpansionFraction().coerceIn(0f, 1f)
-                    if (playerProgress > 0.9f) ((1f - playerProgress) / 0.1f).coerceIn(0f, 1f) else 1f
+                    homeBackdropFadeAlpha(playerProgress)
                 },
                 enabled = !disableAnimations,
-            )
-            .graphicsLayer {
-                val playerProgress = if (disableAnimations) 0f else playerExpansionFraction().coerceIn(0f, 1f)
-                alpha = if (playerProgress > 0.9f) ((1f - playerProgress) / 0.1f).coerceIn(0f, 1f) else 1f
-            },
+                disableOffscreen = playerExpanded,
+            ),
         homeScrollConnection = appState.scrollController.homeScrollBehavior.nestedScrollConnection,
         searchScrollConnection = appState.scrollController.searchScrollBehavior.nestedScrollConnection,
         onClearUpdateBadge = { appState.updateViewModel.dismissUpdate() },

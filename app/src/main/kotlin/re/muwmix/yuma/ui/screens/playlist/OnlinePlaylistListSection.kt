@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.valentinilk.shimmer.shimmer
-import kotlinx.coroutines.flow.map
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.AppBarHeight
 import re.muwmix.yuma.constants.SwipeToSongKey
@@ -55,6 +54,7 @@ import re.muwmix.yuma.ui.component.DraggableScrollbar
 import re.muwmix.yuma.ui.component.SwipeToSongBox
 import re.muwmix.yuma.ui.component.YumaEmptyState
 import re.muwmix.yuma.ui.component.YumaTrackRow
+import re.muwmix.yuma.ui.component.rememberEffectiveLiked
 import re.muwmix.yuma.utils.joinByBullet
 import re.muwmix.yuma.utils.rememberPreference
 import re.muwmix.yuma.ui.component.YumaMood
@@ -161,6 +161,8 @@ fun LazyListScope.onlinePlaylistHeaderItem(
     actions: OnlinePlaylistActions,
     headerProgress: () -> Float,
     disableBlur: Boolean = false,
+    isCollectionPlaying: Boolean = false,
+    onPlayClick: () -> Unit = actions.onPlay,
 ) {
     item(key = ONLINE_PLAYLIST_KEY_HEADER, contentType = CONTENT_TYPE_ONLINE_PLAYLIST_HEADER) {
         OnlinePlaylistHeroSection(
@@ -171,6 +173,8 @@ fun LazyListScope.onlinePlaylistHeaderItem(
             actions = actions,
             headerProgress = headerProgress,
             disableBlur = disableBlur,
+            isCollectionPlaying = isCollectionPlaying,
+            onPlayClick = onPlayClick,
             modifier = Modifier.animateItem(),
         )
     }
@@ -181,7 +185,7 @@ fun LazyListScope.onlinePlaylistEmptyItem() {
         YumaEmptyState(
             title = stringResource(R.string.empty_playlist),
             subtitle = stringResource(R.string.empty_playlist_desc),
-            mood = YumaMood.Shrug,
+            mood = YumaMood.Oops,
         )
     }
 }
@@ -226,9 +230,10 @@ fun LazyItemScope.OnlinePlaylistSongRow(
     val database = LocalDatabase.current
     val songItem = song.item.second
     val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
-    val isFavorite by remember(songItem.id) {
-        database.song(songItem.id).map { it?.song?.liked == true }
-    }.collectAsStateWithLifecycle(initialValue = false)
+    val librarySong by remember(songItem.id) {
+        database.song(songItem.id)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val isFavorite = librarySong?.let { rememberEffectiveLiked(it.song) } == true
 
     val viewCountText =
         viewCounts[songItem.id]?.let { count ->
@@ -289,7 +294,7 @@ fun LazyListScope.onlinePlaylistErrorItem(
             YumaEmptyState(
                 title = stringResource(R.string.playlist_private_title),
                 subtitle = stringResource(R.string.playlist_private_desc),
-                mood = YumaMood.Shrug,
+                mood = YumaMood.Oops,
             )
         } else {
             Column(

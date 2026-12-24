@@ -21,6 +21,7 @@ import re.muwmix.yuma.db.MusicDatabase
 import re.muwmix.yuma.db.entities.SongEntity
 import re.muwmix.yuma.db.entities.SpotifyMatchEntity
 import re.muwmix.yuma.spotify.Spotify
+import re.muwmix.yuma.spotify.SpotifyPageTargets
 import re.muwmix.yuma.spotify.models.SpotifyTrack
 import re.muwmix.yuma.spotify.toPlaceholderMetadata
 import re.muwmix.yuma.utils.LikeSourceResolver
@@ -42,8 +43,12 @@ object SpotifyLibraryMutations {
     fun syncLike(context: Context, spotifyId: String, isLiked: Boolean) = setTrackSaved(context, spotifyId, isLiked)
 
     fun setTrackSaved(context: Context, trackId: String, saved: Boolean) {
-        val rawId = LikeSourceResolver.extractCleanSpotifyId(trackId) ?: trackId
-        if (rawId.isNotBlank()) setSaved(context, rawId, "spotify:track:$rawId", saved)
+        val rawId = LikeSourceResolver.extractCleanSpotifyId(trackId)
+        if (rawId == null || !LikeSourceResolver.isValidSpotifyId(rawId)) {
+            Timber.tag(TAG).w("Invalid Spotify trackId=%s — skipped setTrackSaved(saved=%s)", trackId, saved)
+            return
+        }
+        setSaved(context, rawId, "spotify:track:$rawId", saved)
     }
 
     suspend fun toggleTrackLike(
@@ -108,9 +113,27 @@ object SpotifyLibraryMutations {
                 val resolved = resolveSpotifyId(database, song, explicitSpotifyId)
                 if (resolved != null && resolved.spotifyId.isNotBlank()) {
                     val uri = "spotify:track:${resolved.spotifyId}"
-                    if (executeSetSaved(app, uri, isLiked) && resolved.matchToPersist != null) {
-                        database.insert(resolved.matchToPersist)
+                    if (executeSetSaved(app, uri, isLiked)) {
+                        database.withTransaction {
+                            resolved.matchToPersist?.let { database.insert(it) }
+                            val current = database.getSongById(song.id)?.song
+                            if (current != null && current.likedSpotify != isLiked) {
+                                database.update(
+                                    current.copy(
+                                        likedSpotify = isLiked,
+                                        liked = current.likedYtm || isLiked,
+                                    ),
+                                )
+                            }
+                        }
                     }
+                } else {
+                    Timber.tag(TAG).w(
+                        "resolveSpotifyId returned null for song id=%s title=%s liked=%s",
+                        song.id,
+                        song.title,
+                        isLiked,
+                    )
                 }
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
@@ -143,15 +166,43 @@ object SpotifyLibraryMutations {
                 }
 
                 val resolvedTracks = songsWithLikes.mapNotNull { song ->
-                    val spotifyId = when {
-                        song.id.startsWith("spotify:track:") -> song.id.removePrefix("spotify:track:")
-                        song.id.length == 22 && song.id.all { it.isLetterOrDigit() } -> song.id
-                        else -> matches[song.id]?.spotifyId
+                    val cleanSongId = LikeSourceResolver.extractCleanSpotifyId(song.id)
+                    val spotifyId = if (cleanSongId != null && LikeSourceResolver.isValidSpotifyId(cleanSongId)) {
+                        cleanSongId
+                    } else {
+                        val match = matches[song.id]
+                        if (match != null) {
+                            val cleanMatchId = LikeSourceResolver.extractCleanSpotifyId(match.spotifyId)
+                            if (cleanMatchId != null && LikeSourceResolver.isValidSpotifyId(cleanMatchId)) {
+                                cleanMatchId
+                            } else {
+                                Timber.tag(TAG).w(
+                                    "Invalid stored SpotifyMatchEntity spotifyId=%s for song=%s — skipping in batch sync",
+                                    match.spotifyId,
+                                    song.id,
+                                )
+                                return@mapNotNull null
+                            }
+                        } else {
+                            null
+                        }
                     }
-                    if (!spotifyId.isNullOrBlank()) "spotify:track:$spotifyId" to song.likedSpotify else null
+                    if (spotifyId != null) {
+                        "spotify:track:$spotifyId" to song.likedSpotify
+                    } else {
+                        Timber.tag(TAG).w(
+                            "syncLikeForSongs dropped unresolved song id=%s title=%s",
+                            song.id,
+                            song.title,
+                        )
+                        null
+                    }
                 }
 
-                if (resolvedTracks.isEmpty()) return@launch
+                if (resolvedTracks.isEmpty()) {
+                    Timber.tag(TAG).w("syncLikeForSongs resolvedTracks is empty (input=%d)", songsWithLikes.size)
+                    return@launch
+                }
                 if (!SpotifyTokenManager.ensureToken(app)) {
                     Timber.tag(TAG).w("no token — skipped batch syncing ${resolvedTracks.size} tracks")
                     return@launch
@@ -191,7 +242,7 @@ object SpotifyLibraryMutations {
     ): ResolvedSpotifyMatch? {
         if (!explicitSpotifyId.isNullOrBlank()) {
             val rawId = LikeSourceResolver.extractCleanSpotifyId(explicitSpotifyId)
-            if (rawId != null && rawId.length == 22 && rawId.all { it.isLetterOrDigit() }) {
+            if (rawId != null && LikeSourceResolver.isValidSpotifyId(rawId)) {
                 val matchToPersist = if (song.id != rawId && !song.id.startsWith("spotify:")) {
                     val artistsText = database.getSongById(song.id)?.artists?.joinToString(" ") { it.name }.orEmpty()
                     val existingMatch = database.getSpotifyMatch(rawId)
@@ -206,17 +257,62 @@ object SpotifyLibraryMutations {
                 return ResolvedSpotifyMatch(rawId, matchToPersist)
             }
         }
-        LikeSourceResolver.extractCleanSpotifyId(song.id)?.let { return ResolvedSpotifyMatch(it) }
+        val cleanSongId = LikeSourceResolver.extractCleanSpotifyId(song.id)
+        if (cleanSongId != null && LikeSourceResolver.isValidSpotifyId(cleanSongId)) {
+            return ResolvedSpotifyMatch(cleanSongId)
+        }
         val match = database.getSpotifyMatchesByYouTubeIds(listOf(song.id)).firstOrNull()
-        if (match != null && match.spotifyId.isNotBlank()) return ResolvedSpotifyMatch(match.spotifyId)
+        if (match != null) {
+            val cleanMatchId = LikeSourceResolver.extractCleanSpotifyId(match.spotifyId)
+            if (cleanMatchId != null && LikeSourceResolver.isValidSpotifyId(cleanMatchId)) {
+                return ResolvedSpotifyMatch(cleanMatchId)
+            }
+            Timber.tag(TAG).w(
+                "Invalid stored SpotifyMatchEntity spotifyId=%s for song=%s — continuing to fallback",
+                match.spotifyId,
+                song.id,
+            )
+        }
 
-        val artistsText = database.getSongById(song.id)?.artists?.joinToString(" ") { it.name }.orEmpty()
+        val artistsList = database.getSongById(song.id)?.artists?.map { it.name }.orEmpty()
+        val artistsText = artistsList.joinToString(" ")
         val query = "${song.title} $artistsText".trim()
-        if (query.isBlank() || !SpotifyTokenManager.ensureToken(App.instance)) return null
+        if (query.isBlank()) return null
+        if (!SpotifyTokenManager.ensureToken(App.instance)) {
+            Timber.tag(TAG).w("no token — fallback search skipped for song=%s", song.id)
+            return null
+        }
 
-        val foundTrack = Spotify.search(query, types = listOf("track"), limit = 1).getOrNull()?.tracks?.items?.firstOrNull() ?: return null
-        val spotifyId = foundTrack.id
-        if (spotifyId.isNotBlank()) {
+        val searchResult = Spotify.search(query, types = listOf("track"), limit = 5)
+        val candidates = searchResult.getOrNull()?.tracks?.items.orEmpty()
+        if (candidates.isEmpty()) {
+            val error = searchResult.exceptionOrNull()
+            if (error != null) {
+                Timber.tag(TAG).w(error, "Fallback Spotify.search failed for song=%s query=%s", song.id, query)
+            } else {
+                Timber.tag(TAG).w("Fallback Spotify.search returned no match for song=%s query=%s", song.id, query)
+            }
+            return null
+        }
+        val foundTrack = candidates.firstOrNull { candidate ->
+            isReliableTrackMatch(
+                expectedTitle = song.title,
+                expectedArtists = artistsList,
+                candidateTitle = candidate.name,
+                candidateArtists = candidate.artists.map { it.name },
+            )
+        }
+        if (foundTrack == null) {
+            Timber.tag(TAG).w(
+                "Fallback Spotify.search returned %d candidate(s) with no reliable match for song=%s query=%s",
+                candidates.size,
+                song.id,
+                query,
+            )
+            return null
+        }
+        val spotifyId = LikeSourceResolver.extractCleanSpotifyId(foundTrack.id)
+        if (spotifyId != null && LikeSourceResolver.isValidSpotifyId(spotifyId)) {
             val existingMatch = database.getSpotifyMatch(spotifyId)
             return ResolvedSpotifyMatch(
                 spotifyId = spotifyId,
@@ -229,7 +325,35 @@ object SpotifyLibraryMutations {
                 ),
             )
         }
+        Timber.tag(TAG).w(
+            "Fallback Spotify.search returned invalid track id=%s for song=%s query=%s",
+            foundTrack.id,
+            song.id,
+            query,
+        )
         return null
+    }
+
+    private fun isReliableTrackMatch(
+        expectedTitle: String,
+        expectedArtists: List<String>,
+        candidateTitle: String,
+        candidateArtists: List<String>,
+    ): Boolean {
+        if (!SpotifyPageTargets.isCleanTitleMatch(expectedTitle, candidateTitle)) return false
+        val normExpectedArtists = expectedArtists
+            .map(SpotifyPageTargets::normalizeArtistName)
+            .filter { it.isNotBlank() }
+        if (normExpectedArtists.isEmpty()) return true
+        val normCandidateArtists = candidateArtists
+            .map(SpotifyPageTargets::normalizeArtistName)
+            .filter { it.isNotBlank() }
+        if (normCandidateArtists.isEmpty()) return false
+        return normExpectedArtists.any { expected ->
+            normCandidateArtists.any { candidate ->
+                expected == candidate || (minOf(expected.length, candidate.length) >= 3 && (expected.contains(candidate) || candidate.contains(expected)))
+            }
+        }
     }
 
     private suspend fun executeSetSaved(context: Context, uri: String, saved: Boolean): Boolean {

@@ -50,7 +50,6 @@ import re.muwmix.yuma.ui.component.carousel.LocalHeroScrollProgress
 import re.muwmix.yuma.ui.main.LocalDatabase
 import re.muwmix.yuma.ui.scaffold.BindHeaderScroll
 import re.muwmix.yuma.ui.screens.recap.RecapHomeEntryCard
-import re.muwmix.yuma.ui.screens.recap.RecapHomeEntrySummary
 import re.muwmix.yuma.ui.screens.recap.RecapRepository
 import re.muwmix.yuma.ui.screens.recap.RecapStoryOverlay
 import re.muwmix.yuma.ui.screens.recap.RecapTransitionState
@@ -86,13 +85,25 @@ internal fun HomeContent(
     val effectiveRecapAvatar = uiState.accountImageUrl?.takeIf { it.isNotBlank() }
         ?: spotifyAvatarUrl.takeIf { it.isNotBlank() }
     val effectiveRecapName = uiState.accountName.takeIf { it.isNotBlank() } ?: spotifyAccountName
-    var recapSummary by remember(currentYear) { mutableStateOf<RecapHomeEntrySummary?>(null) }
+    var recapSummary by remember(db, currentYear, dismissedYear, effectiveRecapName) {
+        mutableStateOf(
+            if (dismissedYear == currentYear) {
+                null
+            } else {
+                RecapRepository.cachedHomeEntrySummary(db, currentYear, effectiveRecapName)
+            }
+        )
+    }
 
-    LaunchedEffect(db, currentYear, dismissedYear) {
+    LaunchedEffect(revealSeenState) {
+        revealSeenState.completeFirstPass()
+    }
+
+    LaunchedEffect(db, currentYear, dismissedYear, effectiveRecapName) {
         recapSummary = if (dismissedYear == currentYear) {
             null
         } else {
-            RecapRepository.homeEntrySummary(db, currentYear)
+            RecapRepository.homeEntrySummary(db, currentYear, effectiveRecapName)
         }
     }
 
@@ -174,7 +185,7 @@ internal fun HomeContent(
                                     RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
                                 },
                                 onDismiss = { dismissedYear = currentYear },
-                                modifier = Modifier.animateItem(),
+                                modifier = homeShelfAnimateItem(revealSeenState.isFirstPass),
                             )
                         }
                     }
@@ -193,7 +204,7 @@ internal fun HomeContent(
                                     navController = navController,
                                     playerConnection = playerConnection,
                                     menuState = menuState,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = homeShelfAnimateItem(revealSeenState.isFirstPass),
                                     heroCarouselRichCards = uiState.heroCarouselRichCards,
                                     keepListening = uiState.keepListening,
                                     forgottenFavorites = uiState.forgottenFavorites,
@@ -229,7 +240,7 @@ internal fun HomeContent(
                                     RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
                                 },
                                 onDismiss = { dismissedYear = currentYear },
-                                modifier = Modifier.animateItem(),
+                                modifier = homeShelfAnimateItem(revealSeenState.isFirstPass),
                             )
                         }
                     }
@@ -243,7 +254,7 @@ internal fun HomeContent(
                             ) {
                                 HomeSectionHeader(
                                     title = stringResource(R.string.speed_dial),
-                                    modifier = Modifier.animateItem(),
+                                    modifier = homeShelfAnimateItem(revealSeenState.isFirstPass),
                                 )
                             }
                             item(
@@ -258,7 +269,7 @@ internal fun HomeContent(
                                     playerConnection = playerConnection,
                                     menuState = menuState,
                                     scope = scope,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = homeShelfAnimateItem(revealSeenState.isFirstPass),
                                 )
                             }
                         }
@@ -271,7 +282,7 @@ internal fun HomeContent(
                             ) {
                                 HomeSectionHeader(
                                     title = stringResource(R.string.keep_listening),
-                                    modifier = Modifier.animateItem(),
+                                    modifier = homeShelfAnimateItem(revealSeenState.isFirstPass),
                                 )
                             }
                             item(
@@ -287,7 +298,7 @@ internal fun HomeContent(
                                     menuState = menuState,
                                     scope = scope,
                                     revealSeenState = revealSeenState,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = homeShelfAnimateItem(revealSeenState.isFirstPass),
                                 )
                             }
                         }
@@ -303,7 +314,7 @@ internal fun HomeContent(
                                 key = "home_account_playlists",
                                 contentType = "media_shelf",
                             ) {
-                                Column(modifier = Modifier.animateItem()) {
+                                Column(modifier = homeShelfAnimateItem(revealSeenState.isFirstPass)) {
                                     AccountPlaylistsTitle(
                                         accountName = uiState.accountName,
                                         accountImageUrl = uiState.accountImageUrl,

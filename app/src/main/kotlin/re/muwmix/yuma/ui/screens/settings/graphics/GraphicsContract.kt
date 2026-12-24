@@ -74,7 +74,8 @@ enum class GpuLoadTier(
 data class GraphicsSettingsUiState(
     val blurNavBar: Boolean = true,
     val blurRadius: Float = SettingsDimensions.BlurRadiusDefault,
-    val homeBackgroundStyle: HomeBackgroundStyle = HomeBackgroundStyle.PIXEL_SNOW,
+    val transitionBlur: Boolean = true,
+    val homeBackgroundStyle: HomeBackgroundStyle = HomeBackgroundStyle.PARTICLES,
     val randomHomeBackgroundOnStartup: Boolean = false,
     val homeBackgroundParallaxEnabled: Boolean = true,
     val homeBackgroundParallaxStrength: Float = 0.6f,
@@ -93,6 +94,7 @@ data class GraphicsSettingsUiActions(
     val onNavigateHome: () -> Unit = {},
     val onBlurNavBarChange: (Boolean) -> Unit = {},
     val onBlurRadiusChange: (Float) -> Unit = {},
+    val onTransitionBlurChange: (Boolean) -> Unit = {},
     val onHomeBackgroundStyleChange: (HomeBackgroundStyle) -> Unit = {},
     val onRandomHomeBackgroundOnStartupChange: (Boolean) -> Unit = {},
     val onHomeBackgroundParallaxEnabledChange: (Boolean) -> Unit = {},

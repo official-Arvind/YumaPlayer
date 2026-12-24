@@ -21,7 +21,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,15 +39,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import re.muwmix.yuma.constants.BlurNavBarKey
 import re.muwmix.yuma.constants.DisableBlurKey
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.EnableHapticFeedbackKey
 import re.muwmix.yuma.constants.FullPlayerTutorialCompletedKey
 import re.muwmix.yuma.playback.audio.AudioSignalPathState
+import re.muwmix.yuma.ui.component.FullPlayerTutorialStep
 import re.muwmix.yuma.ui.component.LikeBurstOverlay
 import re.muwmix.yuma.ui.component.LikeBurstState
 import re.muwmix.yuma.ui.component.SpotlightTutorialOverlay
+import re.muwmix.yuma.ui.component.SwipeGestureTutorialOverlay
 import re.muwmix.yuma.ui.component.glass.GlassState
 import re.muwmix.yuma.ui.component.glass.glassRoot
 import re.muwmix.yuma.ui.component.glass.rememberGlassState
@@ -59,6 +61,8 @@ import re.muwmix.yuma.ui.player.host.MiniPlayerDropState
 import re.muwmix.yuma.ui.player.host.PlayerDockGeometry
 import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
 import re.muwmix.yuma.ui.player.player_0.sett.PlayerMenuScreen
+import re.muwmix.yuma.ui.player.video.LocalResolvedTrackVideo
+import re.muwmix.yuma.ui.player.video.ResolvedTrackVideo
 import re.muwmix.yuma.ui.settings.SettingsDimensions
 import re.muwmix.yuma.ui.state.PlayerSheetState
 import re.muwmix.yuma.ui.state.PlayerUiState
@@ -107,7 +111,7 @@ fun UnifiedPlayerSheetV2(
     var showSignalPathOverlay by remember { mutableStateOf(false) }
     var menuInitialScreen by remember { mutableStateOf(PlayerMenuScreen.SETTINGS) }
     var moreButtonBounds by remember { mutableStateOf<Rect?>(null) }
-    var showMoreTutorial by remember { mutableStateOf(false) }
+    var tutorialStep by remember { mutableStateOf(FullPlayerTutorialStep.NONE) }
     var sheetRootOffset by remember { mutableStateOf(Offset.Zero) }
     val likeBurstState = remember { LikeBurstState() }
     val carousel = rememberSongCarousel(
@@ -148,12 +152,33 @@ fun UnifiedPlayerSheetV2(
             derivedStateOf { motionScope.expansionFraction.value > 0.95f }
         }
 
-        LaunchedEffect(tutorialCompleted, showSettingsMenu, isExpandedForTutorial) {
-            if (!tutorialCompleted && !showSettingsMenu && isExpandedForTutorial) {
-                delay(300)
-                showMoreTutorial = true
-            } else {
-                showMoreTutorial = false
+        LaunchedEffect(tutorialCompleted, showSettingsMenu, isExpandedForTutorial, tutorialStep) {
+            if (tutorialCompleted || showSettingsMenu || !isExpandedForTutorial) {
+                tutorialStep = FullPlayerTutorialStep.NONE
+            } else if (tutorialStep == FullPlayerTutorialStep.NONE) {
+                delay(300L)
+                tutorialStep = FullPlayerTutorialStep.LYRICS_SWIPE
+            }
+        }
+
+        LaunchedEffect(tutorialStep) {
+            when (tutorialStep) {
+                FullPlayerTutorialStep.LYRICS_SWIPE -> {
+                    snapshotFlow { motionScope.lyricsFractionProvider() > 0.5f }.first { it }
+                    delay(650L)
+                    onCloseLyricsClick()
+                    delay(300L)
+                    tutorialStep = FullPlayerTutorialStep.QUEUE_SWIPE
+                }
+                FullPlayerTutorialStep.QUEUE_SWIPE -> {
+                    snapshotFlow { motionScope.queueFractionProvider() >= 0.45f }.first { it }
+                    delay(650L)
+                    motionScope.handleCloseQueue()
+                    delay(300L)
+                    tutorialStep = FullPlayerTutorialStep.MORE_BUTTON
+                }
+                FullPlayerTutorialStep.NONE,
+                FullPlayerTutorialStep.MORE_BUTTON -> Unit
             }
         }
 
@@ -199,7 +224,14 @@ fun UnifiedPlayerSheetV2(
             statusBarTopPx = statusBarTopPx,
         )
 
-        val canvasState = rememberPlayerCanvasState(state.trackUrl, state.title, state.artist)
+        val resolvedVideo = LocalResolvedTrackVideo.current ?: ResolvedTrackVideo()
+        val hasVideoCandidate = resolvedVideo.hasCandidate
+        val canvasState = rememberPlayerCanvasState(
+            mediaId = state.trackUrl,
+            songTitle = state.title,
+            artistName = state.artist,
+            suppressCanvas = hasVideoCandidate,
+        )
         var isCanvasMountedBySheet by remember {
             mutableStateOf(motionScope.expansionFraction.value >= 0.995f)
         }
@@ -213,9 +245,17 @@ fun UnifiedPlayerSheetV2(
                     }
                 }
         }
-        val isCanvasHostActive by remember(canvasState.isCanvasEnabled, canvasState.artwork) {
+        val isCanvasPlayerMounted by remember(canvasState.isCanvasEnabled, hasVideoCandidate) {
             derivedStateOf {
-                canvasState.isCanvasEnabled &&
+                !hasVideoCandidate &&
+                    canvasState.isCanvasEnabled &&
+                    isCanvasMountedBySheet
+            }
+        }
+        val isCanvasHostActive by remember(canvasState.isCanvasEnabled, canvasState.artwork, hasVideoCandidate) {
+            derivedStateOf {
+                !hasVideoCandidate &&
+                    canvasState.isCanvasEnabled &&
                     canvasState.artwork != null &&
                     isCanvasMountedBySheet
             }
@@ -226,35 +266,38 @@ fun UnifiedPlayerSheetV2(
             state.isLiveBackgroundEnabled,
             canvasState.isCanvasEnabled,
             canvasState.artwork,
+            hasVideoCandidate,
         ) {
             derivedStateOf {
                 val hasBackdropEffect = state.isBlurBackgroundEnabled || state.isLiveBackgroundEnabled
-                state.isPlaying &&
-                        canvasState.isCanvasEnabled &&
-                        canvasState.artwork != null &&
-                        motionScope.expansionFraction.value > 0.05f &&
-                        (hasBackdropEffect ||
-                                (motionScope.lyricsFractionProvider() < 0.05f &&
-                                        motionScope.queueFractionProvider() <= 0.80f))
+                !hasVideoCandidate &&
+                    state.isPlaying &&
+                    canvasState.isCanvasEnabled &&
+                    canvasState.artwork != null &&
+                    motionScope.expansionFraction.value > 0.05f &&
+                    (hasBackdropEffect ||
+                            (motionScope.lyricsFractionProvider() < 0.05f &&
+                                    motionScope.queueFractionProvider() <= 0.80f))
             }
         }
-        val sharedCanvasController = if (isCanvasHostActive) {
-            key(state.trackUrl) {
-                rememberCanvasPlaybackController(
-                    primaryUrl = canvasState.primaryUrl,
-                    fallbackUrl = canvasState.fallbackUrl,
-                    isPlaying = canPlaySharedCanvas,
-                )
-            }
+        val sharedCanvasController = if (isCanvasPlayerMounted) {
+            rememberCanvasPlaybackController(
+                primaryUrl = if (isCanvasHostActive) canvasState.primaryUrl else null,
+                fallbackUrl = if (isCanvasHostActive) canvasState.fallbackUrl else null,
+                isPlaying = canPlaySharedCanvas,
+            )
         } else {
             null
         }
 
         val canvasGlassState = rememberGlassState()
+        LaunchedEffect(state.trackUrl) {
+            canvasGlassState.discard()
+        }
         val ambientColors = rememberAmbientColors()
 
         CompositionLocalProvider(
-            LocalCanvasPlaybackController provides sharedCanvasController,
+            LocalCanvasPlaybackController provides if (isCanvasHostActive) sharedCanvasController else null,
             LocalCanvasGlassState provides if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) canvasGlassState else null,
             LocalAmbientColors provides ambientColors,
         ) {
@@ -377,22 +420,60 @@ fun UnifiedPlayerSheetV2(
             onDismiss = { showSignalPathOverlay = false },
         )
 
-        if (showMoreTutorial && moreButtonBounds != null) {
-            val bounds = moreButtonBounds!!
-            val localBounds = Rect(
-                offset = Offset(bounds.left - sheetRootOffset.x, bounds.top - sheetRootOffset.y),
-                size = bounds.size,
-            )
-            SpotlightTutorialOverlay(
-                targetBounds = localBounds,
-                title = stringResource(R.string.full_player_tutorial_more_title),
-                description = stringResource(R.string.full_player_tutorial_more_desc),
-                onTargetClick = {
-                    menuInitialScreen = PlayerMenuScreen.SETTINGS
-                    showSettingsMenu = true
-                },
-                onDismiss = { setTutorialCompleted(true) },
-            )
+        when (tutorialStep) {
+            FullPlayerTutorialStep.NONE -> Unit
+            FullPlayerTutorialStep.LYRICS_SWIPE -> {
+                SwipeGestureTutorialOverlay(
+                    isLeftSide = true,
+                    title = stringResource(R.string.full_player_tutorial_lyrics_title),
+                    description = stringResource(R.string.full_player_tutorial_lyrics_desc),
+                    skipLabel = stringResource(R.string.full_player_tutorial_skip),
+                    onSkip = {
+                        tutorialStep = FullPlayerTutorialStep.NONE
+                        setTutorialCompleted(true)
+                    },
+                )
+            }
+            FullPlayerTutorialStep.QUEUE_SWIPE -> {
+                SwipeGestureTutorialOverlay(
+                    isLeftSide = false,
+                    title = stringResource(R.string.full_player_tutorial_queue_title),
+                    description = stringResource(R.string.full_player_tutorial_queue_desc),
+                    skipLabel = stringResource(R.string.full_player_tutorial_skip),
+                    onSkip = {
+                        tutorialStep = FullPlayerTutorialStep.NONE
+                        setTutorialCompleted(true)
+                    },
+                )
+            }
+            FullPlayerTutorialStep.MORE_BUTTON -> {
+                val bounds = moreButtonBounds
+                if (bounds != null) {
+                    val localBounds = Rect(
+                        offset = Offset(bounds.left - sheetRootOffset.x, bounds.top - sheetRootOffset.y),
+                        size = bounds.size,
+                    )
+                    SpotlightTutorialOverlay(
+                        targetBounds = localBounds,
+                        title = stringResource(R.string.full_player_tutorial_more_title),
+                        description = stringResource(R.string.full_player_tutorial_more_desc),
+                        skipLabel = stringResource(R.string.full_player_tutorial_skip),
+                        onSkip = {
+                            tutorialStep = FullPlayerTutorialStep.NONE
+                            setTutorialCompleted(true)
+                        },
+                        onTargetClick = {
+                            tutorialStep = FullPlayerTutorialStep.NONE
+                            menuInitialScreen = PlayerMenuScreen.SETTINGS
+                            showSettingsMenu = true
+                        },
+                        onDismiss = {
+                            tutorialStep = FullPlayerTutorialStep.NONE
+                            setTutorialCompleted(true)
+                        },
+                    )
+                }
+            }
         }
     }
 }

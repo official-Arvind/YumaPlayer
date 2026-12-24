@@ -32,12 +32,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,9 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Scale
 import re.muwmix.yuma.R
+import re.muwmix.yuma.ui.utils.resize
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -85,7 +92,9 @@ internal fun HeroRollCard(
             val unit = maxHeight.value / HeroCarouselTokens.GachaDesignHeight
             val focus = (unit * HeroCarouselTokens.GachaFocusSize).dp
             val coverShape = RoundedCornerShape((unit * HeroCarouselTokens.GachaCornerRadius).dp)
+            val context = LocalContext.current
             val focusPx = with(LocalDensity.current) { focus.toPx() }
+            val coverSizePx = focusPx.roundToInt().coerceAtLeast(1)
 
             HeroRollWashBackground(
                 state = state,
@@ -100,8 +109,15 @@ internal fun HeroRollCard(
             val blankCover = remember { ColorPainter(Color.White.copy(alpha = 0.2f)) }
             candidates.forEachIndexed { index, song ->
                 key(song.id) {
+                    val imageRequest = remember(song.thumbnailUrl, coverSizePx, context) {
+                        ImageRequest.Builder(context)
+                            .data(song.thumbnailUrl?.resize(coverSizePx, coverSizePx))
+                            .size(coverSizePx, coverSizePx)
+                            .scale(Scale.FILL)
+                            .build()
+                    }
                     AsyncImage(
-                        model = song.thumbnailUrl,
+                        model = imageRequest,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         placeholder = blankCover,
@@ -134,6 +150,23 @@ internal fun HeroRollCard(
                     )
                 }
             }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val topScrim = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Black.copy(alpha = 0.70f),
+                                0.16f to Color.Black.copy(alpha = 0.35f),
+                                0.36f to Color.Transparent,
+                            ),
+                            startY = 0f,
+                            endY = size.height,
+                        )
+                        onDrawBehind { drawRect(topScrim) }
+                    }
+            )
 
             Icon(
                 painter = painterResource(R.drawable.play),
@@ -185,11 +218,11 @@ internal fun HeroRollCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 64.dp)
             ) {
                 Text(
                     text = when {
-                        result == null || rolling -> stringResource(R.string.quick_picks)
+                        result == null || rolling -> stringResource(R.string.quick_picks_hero_roll_eyebrow)
                         isResultPlaying -> stringResource(R.string.now_playing)
                         else -> stringResource(R.string.quick_picks_hero_roll_result)
                     },
@@ -254,7 +287,7 @@ internal fun HeroRollCard(
                                 painter = painterResource(R.drawable.play),
                                 contentDescription = null,
                                 tint = HeroCarouselTokens.ArtOverlayButtonContent,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }

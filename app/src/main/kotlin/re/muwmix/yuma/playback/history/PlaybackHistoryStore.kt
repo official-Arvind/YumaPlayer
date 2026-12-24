@@ -36,6 +36,7 @@ import re.muwmix.yuma.playback.MusicService
 import re.muwmix.yuma.playback.host.currentHistoryPlayedMs
 import re.muwmix.yuma.playback.host.historyThresholdMs
 import re.muwmix.yuma.playback.host.syncHistoryThresholdJob
+import re.muwmix.yuma.spotify.SpotifyPlaceholders
 import re.muwmix.yuma.ui.screens.settings.ListenBrainzManager
 import re.muwmix.yuma.utils.YTPlayerUtils
 import re.muwmix.yuma.utils.dataStore
@@ -178,10 +179,13 @@ internal class PlaybackHistoryStore(
     suspend fun registerRemotePlaybackHistory(mediaId: String): Boolean {
         if (service.database.song(mediaId).first()?.song?.isLocal == true) return false
 
+        val targetId = SpotifyPlaceholders.youtubeIdFor(mediaId)
+        if (SpotifyPlaceholders.isPlaceholder(targetId)) return false
+
         val tracking =
             service.historyCoordinator.remoteTrackingCache[mediaId]
                 ?: service.retryWithoutPlaybackLoginContext {
-                    YTPlayerUtils.playerResponseForMetadata(mediaId)
+                    YTPlayerUtils.playerResponseForMetadata(targetId)
                 }.onFailure { throwable ->
                     if (throwable is CancellationException) throw throwable
                     when (throwable) {
@@ -196,7 +200,7 @@ internal class PlaybackHistoryStore(
                 }
 
         val playbackUrl = tracking?.remotePlaybackTrackingUrl() ?: return false
-        service.remotePlaybackTrackingUrlCache[mediaId] = playbackUrl
+        service.playerEngineHolder.remotePlaybackTrackingUrlCache[mediaId] = playbackUrl
         val cpn = PlayerClient.newCpn()
 
         val registered =
@@ -204,7 +208,7 @@ internal class PlaybackHistoryStore(
                 .onFailure { throwable ->
                     if (throwable is CancellationException) throw throwable
                     service.historyCoordinator.remoteTrackingCache.remove(mediaId, tracking)
-                    service.remotePlaybackTrackingUrlCache.remove(mediaId, playbackUrl)
+                    service.playerEngineHolder.remotePlaybackTrackingUrlCache.remove(mediaId, playbackUrl)
                     Timber.tag("MusicService").w(throwable, "Failed to register remote playback history for %s", mediaId)
                 }
                 .onSuccess { YouTube.notifyHistorySynced() }

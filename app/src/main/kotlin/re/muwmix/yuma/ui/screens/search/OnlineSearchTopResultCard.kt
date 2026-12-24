@@ -10,9 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,9 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -48,6 +49,7 @@ import re.muwmix.yuma.innertube.models.AlbumItem
 import re.muwmix.yuma.innertube.models.ArtistItem
 import re.muwmix.yuma.innertube.models.PlaylistItem
 import re.muwmix.yuma.innertube.models.SongItem
+import re.muwmix.yuma.innertube.models.WatchEndpoint
 import re.muwmix.yuma.innertube.models.YTItem
 import re.muwmix.yuma.models.MediaMetadata
 import re.muwmix.yuma.models.toMediaMetadata
@@ -57,16 +59,15 @@ import re.muwmix.yuma.ui.component.ItemExplicitBadge
 import re.muwmix.yuma.ui.component.ItemThumbnail
 import re.muwmix.yuma.ui.component.LocalMenuState
 import re.muwmix.yuma.ui.component.MenuState
-import re.muwmix.yuma.ui.haptics.YumaHaptics
-import re.muwmix.yuma.ui.haptics.rememberYumaHaptics
 import re.muwmix.yuma.ui.menu.YouTubeAlbumMenu
 import re.muwmix.yuma.ui.menu.YouTubeArtistMenu
 import re.muwmix.yuma.ui.menu.YouTubePlaylistMenu
 import re.muwmix.yuma.ui.menu.YouTubeSongMenu
 import re.muwmix.yuma.ui.navigation.containerTransformSource
 import re.muwmix.yuma.ui.settings.SettingsDimensions
-import re.muwmix.yuma.ui.theme.LocalYumaColors
+import re.muwmix.yuma.ui.theme.YumaSegmentPosition
 import re.muwmix.yuma.ui.theme.yumaClickable
+import re.muwmix.yuma.ui.theme.yumaGlassCard
 import re.muwmix.yuma.ui.utils.resize
 import re.muwmix.yuma.utils.joinByBullet
 import re.muwmix.yuma.utils.makeTimeString
@@ -81,7 +82,6 @@ internal fun OnlineSearchTopResultCard(
     coroutineScope: CoroutineScope,
     modifier: Modifier = Modifier,
     menuState: MenuState = LocalMenuState.current,
-    haptics: YumaHaptics = rememberYumaHaptics(),
 ) {
     val context = LocalContext.current
     val isArtist = item is ArtistItem
@@ -99,7 +99,6 @@ internal fun OnlineSearchTopResultCard(
         }
 
     val longClick: () -> Unit = {
-        haptics.longPress()
         menuState.show {
             when (item) {
                 is SongItem -> {
@@ -160,6 +159,36 @@ internal fun OnlineSearchTopResultCard(
         }
     }
 
+    val onQuickPlay: () -> Unit = {
+        when (item) {
+            is SongItem -> {
+                if (item.id == mediaMetadata?.id) {
+                    playerConnection.player.togglePlayPause()
+                } else {
+                    playerConnection.playQueue(YouTubeQueue.radio(item.toMediaMetadata()))
+                }
+            }
+
+            is AlbumItem -> {
+                playerConnection.playQueue(YouTubeQueue(WatchEndpoint(playlistId = item.playlistId)))
+            }
+
+            is ArtistItem -> {
+                item.playEndpoint?.let { playerConnection.playQueue(YouTubeQueue(it)) }
+                    ?: item.shuffleEndpoint?.let { playerConnection.playQueue(YouTubeQueue(it)) }
+                    ?: item.radioEndpoint?.let { playerConnection.playQueue(YouTubeQueue(it)) }
+                    ?: onClick()
+            }
+
+            is PlaylistItem -> {
+                item.playEndpoint?.let { playerConnection.playQueue(YouTubeQueue.playlist(it)) }
+                    ?: item.shuffleEndpoint?.let { playerConnection.playQueue(YouTubeQueue.playlist(it)) }
+                    ?: item.radioEndpoint?.let { playerConnection.playQueue(YouTubeQueue(it)) }
+                    ?: onClick()
+            }
+        }
+    }
+
     val subtitle =
         when (item) {
             is SongItem -> {
@@ -188,16 +217,28 @@ internal fun OnlineSearchTopResultCard(
             else -> false
         }
 
+    val typeLabel =
+        stringResource(
+            when (item) {
+                is SongItem -> R.string.type_song
+                is AlbumItem -> R.string.type_album
+                is ArtistItem -> R.string.type_artist
+                is PlaylistItem -> R.string.type_playlist
+            },
+        )
+
     val cardShape = RoundedCornerShape(SettingsDimensions.SegmentedCornerLarge)
     val thumbShape = if (isArtist) CircleShape else RoundedCornerShape(14.dp)
-    val glassBorder = LocalYumaColors.current.glassBorder
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .height(196.dp)
+                .padding(
+                    horizontal = SettingsDimensions.ScreenHorizontalPadding,
+                    vertical = SettingsDimensions.SpaceXS,
+                )
+                .heightIn(min = 104.dp)
                 .containerTransformSource(
                     key =
                         when (item) {
@@ -210,16 +251,12 @@ internal fun OnlineSearchTopResultCard(
                     coverUrl = item.thumbnail,
                 )
                 .yumaClickable(
+                    pressedScale = 0.985f,
                     onClick = onClick,
                     onLongClick = longClick,
                 )
-                .clip(cardShape)
-                .border(
-                    width = SettingsDimensions.GlassBorderThickness,
-                    color = glassBorder,
-                    shape = cardShape,
-                )
-                .background(LocalYumaColors.current.glassBackground, cardShape),
+                .yumaGlassCard(shape = cardShape)
+                .clip(cardShape),
     ) {
         if (hasThumbnail) {
             AsyncImage(
@@ -228,76 +265,84 @@ internal fun OnlineSearchTopResultCard(
                 contentScale = ContentScale.Crop,
                 modifier =
                     Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .blur(24.dp),
             )
         }
         Box(
             modifier =
                 Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f)),
-        )
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.85f),
-                            ),
-                        ),
-                    ),
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.48f)),
         )
         Box(
             modifier =
                 Modifier
                     .matchParentSize()
-                    .border(
-                        width = SettingsDimensions.GlassBorderThickness,
-                        color = glassBorder,
-                        shape = cardShape,
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.35f),
+                                Color.Black.copy(alpha = 0.72f),
+                            ),
+                        ),
                     ),
         )
-        Column(
-            verticalArrangement = Arrangement.SpaceBetween,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier =
                 Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, top = 12.dp, end = 6.dp, bottom = 12.dp),
         ) {
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
+            ItemThumbnail(
+                thumbnailUrl = item.thumbnail,
+                isActive = isActive,
+                isPlaying = isPlaying,
+                shape = thumbShape,
+                modifier =
+                    Modifier
+                        .size(66.dp)
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.18f),
+                            shape = thumbShape,
+                        ),
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                ItemThumbnail(
-                    thumbnailUrl = item.thumbnail,
-                    isActive = isActive,
-                    isPlaying = isPlaying,
-                    shape = thumbShape,
-                    modifier = Modifier.size(88.dp),
-                )
-                IconButton(onClick = longClick) {
-                    Icon(
-                        painter = painterResource(R.drawable.more_vert),
-                        contentDescription = null,
-                        tint = Color.White,
+                Box(
+                    modifier =
+                        Modifier
+                            .background(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = RoundedCornerShape(6.dp),
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = typeLabel.uppercase(),
+                        style =
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                            ),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    style =
+                        MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
                     color = Color.White,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank() || item.explicit) {
@@ -307,7 +352,7 @@ internal fun OnlineSearchTopResultCard(
                     ) {
                         if (item.explicit) {
                             CompositionLocalProvider(
-                                LocalContentColor provides Color.White.copy(alpha = 0.7f),
+                                LocalContentColor provides Color.White.copy(alpha = 0.78f),
                             ) {
                                 ItemExplicitBadge()
                             }
@@ -315,8 +360,8 @@ internal fun OnlineSearchTopResultCard(
                         if (!subtitle.isNullOrBlank()) {
                             Text(
                                 text = subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
@@ -325,6 +370,56 @@ internal fun OnlineSearchTopResultCard(
                     }
                 }
             }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                TopResultQuickPlayButton(
+                    isPlaying = item is SongItem && isActive && isPlaying,
+                    onClick = onQuickPlay,
+                )
+                IconButton(onClick = longClick) {
+                    Icon(
+                        painter = painterResource(R.drawable.more_vert),
+                        contentDescription = null,
+                        tint = Color.White,
+                    )
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun TopResultQuickPlayButton(
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = CircleShape
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            modifier
+                .size(TopResultQuickPlayButtonSize)
+                .yumaClickable(onClick = onClick)
+                .yumaGlassCard(
+                    shape = shape,
+                    backgroundColor = MaterialTheme.colorScheme.primary,
+                    position = YumaSegmentPosition.Single,
+                )
+                .clip(shape),
+    ) {
+        Icon(
+            painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
+            contentDescription =
+                stringResource(
+                    if (isPlaying) R.string.play_pause else R.string.play,
+                ),
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(26.dp),
+        )
+    }
+}
+
+private val TopResultQuickPlayButtonSize = 48.dp

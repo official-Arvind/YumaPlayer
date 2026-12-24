@@ -9,6 +9,8 @@ import re.muwmix.yuma.playback.service.resolvePlaybackDataSpec
 
 import android.media.MediaCodecList
 import android.net.Uri
+import android.os.Bundle
+import android.webkit.MimeTypeMap
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.datasource.DataSource
@@ -19,20 +21,13 @@ import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
-import re.muwmix.yuma.playback.video.VideoModeState
-import timber.log.Timber
 import androidx.media3.extractor.DefaultExtractorsFactory
+import re.muwmix.yuma.cast.CastMediaExtras
 import re.muwmix.yuma.playback.engine.ResolvedUrlRoutingDataSource
 import re.muwmix.yuma.playback.engine.SchemeRoutingDataSource
+import re.muwmix.yuma.playback.resolvers.formatIdForSource
+import re.muwmix.yuma.utils.StreamClientUtils
 import re.muwmix.yuma.utils.isLowDataModeActive
 import java.util.Locale
 
@@ -90,14 +85,14 @@ internal fun MusicService.createResolvedUpstreamDataSourceFactory(): DataSource.
         DefaultDataSource.Factory(
             applicationContext,
             ChunkedDataSource.Factory(
-                upstream = OkHttpDataSource.Factory(mediaOkHttpClient),
+                upstream = OkHttpDataSource.Factory(playerEngineHolder.mediaOkHttpClient),
                 chunkBytes = STREAM_CHUNK_BYTES,
             ),
         )
     val extractorMediaFactory =
         DefaultDataSource.Factory(
             applicationContext,
-            OkHttpDataSource.Factory(extractorMediaOkHttpClient),
+            OkHttpDataSource.Factory(playerEngineHolder.extractorMediaOkHttpClient),
         )
     val routingFactory =
         DataSource.Factory {
@@ -116,121 +111,98 @@ internal fun MusicService.createResolvedUpstreamDataSourceFactory(): DataSource.
     }
 }
 
-@OptIn(UnstableApi::class)
-internal fun MusicService.createMediaSourceFactory(): MediaSource.Factory {
-    val audioFactory =
-        DefaultMediaSourceFactory(
-            createDataSourceFactory(),
-            DefaultExtractorsFactory(),
-        )
-    return VideoModeMediaSourceFactory(
-        audioFactory = audioFactory,
-        activeVideoProvider = { mediaId -> videoModeController.activeVideoStreamFor(mediaId) },
+internal fun MusicService.createMediaSourceFactory() =
+    DefaultMediaSourceFactory(
+        createDataSourceFactory(),
+        DefaultExtractorsFactory(),
     )
-}
-
-@OptIn(UnstableApi::class)
-private class VideoModeMediaSourceFactory(
-    private val audioFactory: MediaSource.Factory,
-    private val activeVideoProvider: (mediaId: String) -> VideoModeState.Active?,
-) : MediaSource.Factory {
-    override fun setDrmSessionManagerProvider(
-        drmSessionManagerProvider: DrmSessionManagerProvider,
-    ): MediaSource.Factory {
-        audioFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
-        return this
-    }
-
-    override fun setLoadErrorHandlingPolicy(
-        loadErrorHandlingPolicy: LoadErrorHandlingPolicy,
-    ): MediaSource.Factory {
-        audioFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
-        return this
-    }
-
-    override fun getSupportedTypes(): IntArray = audioFactory.supportedTypes
-
-    override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-        val activeVideo =
-            activeVideoProvider(mediaItem.mediaId)
-                ?: return audioFactory.createMediaSource(mediaItem)
-
-        val videoHttpFactory =
-            DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-                .apply {
-                    if (activeVideo.clientUserAgent.isNotBlank()) {
-                        setUserAgent(activeVideo.clientUserAgent)
-                    }
-                }
-        val videoMediaItem =
-            mediaItem
-                .buildUpon()
-                .setUri(activeVideo.streamUrl)
-                .build()
-        val videoSource =
-            ProgressiveMediaSource.Factory(videoHttpFactory, DefaultExtractorsFactory())
-                .createMediaSource(videoMediaItem)
-
-        if (activeVideo.isProgressive) {
-            android.util.Log.i(
-                "VideoMediaSource",
-                "Created progressive video MediaSource for ${mediaItem.mediaId} (${activeVideo.qualityLabel})",
-            )
-            Timber.tag("VideoMediaSource").i(
-                "Created progressive video MediaSource for %s (%s)",
-                mediaItem.mediaId,
-                activeVideo.qualityLabel,
-            )
-            return videoSource
-        }
-
-        val audioSource = audioFactory.createMediaSource(mediaItem)
-        android.util.Log.i(
-            "VideoMediaSource",
-            "Created MergingMediaSource (audio+video) for ${mediaItem.mediaId} -> ${activeVideo.targetVideoId} (${activeVideo.qualityLabel})",
-        )
-        Timber.tag("VideoMediaSource").i(
-            "Created MergingMediaSource (audio+video) for %s -> %s (%s)",
-            mediaItem.mediaId,
-            activeVideo.targetVideoId,
-            activeVideo.qualityLabel,
-        )
-        return MergingMediaSource(
-            /* adjustPeriodTimeOffsets = */ true,
-            audioSource,
-            videoSource,
-        )
-    }
-}
 
 internal fun MusicService.resolveMediaItemForCast(mediaItem: MediaItem): MediaItem {
     val uri = mediaItem.localConfiguration?.uri ?: return mediaItem
     if (uri.shouldBypassYouTubeResolver()) return mediaItem
+    val cacheKey = mediaItem.localConfiguration?.customCacheKey ?: mediaItem.mediaId
     val dataSpec =
         DataSpec
             .Builder()
             .setUri(uri)
-            .setKey(mediaItem.localConfiguration?.customCacheKey ?: mediaItem.mediaId)
+            .setKey(cacheKey)
             .build()
+    val preferMp4 = true
     val resolvedDataSpec =
         resolvePlaybackDataSpec(
             dataSpec = dataSpec,
             allowCacheShortCircuit = false,
+            preferMp4 = preferMp4,
         )
-    return if (resolvedDataSpec.uri == uri) {
-        mediaItem
-    } else {
-        mediaItem
-            .buildUpon()
-            .setUri(resolvedDataSpec.uri)
-            .build()
+    val resolvedUri = resolvedDataSpec.uri
+    val mediaId = extractMediaIdFromCacheKey(resolvedDataSpec.key ?: cacheKey)
+    val actualSource = actualPlaybackSources.value[mediaId] ?: currentPlaybackSource
+    val queryMimeType =
+        resolvedUri.getQueryParameter("mime")
+            ?.substringBefore(";")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    val resolvedMimeType =
+        (if (preferMp4 && queryMimeType != null) {
+            queryMimeType
+        } else {
+            runCatching { database.getFormatById(formatIdForSource(mediaId, actualSource))?.mimeType }
+                .getOrNull()
+                ?.substringBefore(";")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: queryMimeType
+        })
+            ?: mediaItem.localConfiguration?.mimeType?.substringBefore(";")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: resolvedUri.path
+                ?.substringAfterLast('.', "")
+                ?.takeIf { it.isNotBlank() }
+                ?.lowercase(Locale.US)
+                ?.let(MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+
+    val headers = LinkedHashMap<String, String>()
+    headers.putAll(resolvedDataSpec.httpRequestHeaders)
+    val host = resolvedUri.host?.lowercase(Locale.US).orEmpty()
+    val isYouTubeMediaHost =
+        host.endsWith("googlevideo.com") ||
+            host.endsWith("googleusercontent.com") ||
+            host.endsWith("youtube.com") ||
+            host.endsWith("youtube-nocookie.com") ||
+            host.endsWith("ytimg.com")
+    if (isYouTubeMediaHost) {
+        val profile = StreamClientUtils.resolveRequestProfile(resolvedUri.toString())
+        headers["User-Agent"] = profile.userAgent
+        profile.origin?.let { headers["Origin"] = it }
+        profile.referer?.let { headers["Referer"] = it }
     }
+
+    val updatedExtras =
+        Bundle(mediaItem.mediaMetadata.extras ?: Bundle()).apply {
+            if (headers.isNotEmpty()) {
+                val headersBundle = Bundle().apply {
+                    headers.forEach { (key, value) -> putString(key, value) }
+                }
+                putBundle(CastMediaExtras.KEY_REQUEST_HEADERS, headersBundle)
+                headers["User-Agent"]?.let { putString(CastMediaExtras.KEY_USER_AGENT, it) }
+            }
+        }
+
+    return mediaItem
+        .buildUpon()
+        .setUri(resolvedUri)
+        .apply {
+            if (resolvedMimeType != null) setMimeType(resolvedMimeType)
+        }.setMediaMetadata(
+            mediaItem.mediaMetadata
+                .buildUpon()
+                .setExtras(updatedExtras)
+                .build(),
+        ).build()
 }
 
 internal fun MusicService.isExtractorPlaybackUri(uri: Uri): Boolean {
     val url = uri.toString()
-    return extractorPlaybackUrlCache.values.any { it.url == url } ||
+    return playerEngineHolder.extractorPlaybackUrlCache.values.any { it.url == url } ||
         uri.path?.startsWith("/api/play/") == true
 }
 

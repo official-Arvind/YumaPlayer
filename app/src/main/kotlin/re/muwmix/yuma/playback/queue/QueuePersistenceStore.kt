@@ -32,8 +32,10 @@ import re.muwmix.yuma.models.PersistPlayerState
 import re.muwmix.yuma.models.PersistQueue
 import re.muwmix.yuma.db.MusicDatabase
 import re.muwmix.yuma.playback.queues.filterBlockedArtists
+import re.muwmix.yuma.playback.queues.filterDisliked
 import re.muwmix.yuma.playback.queues.Queue
 import re.muwmix.yuma.spotify.SpotifyPlaceholders
+import re.muwmix.yuma.utils.DislikeStore
 import re.muwmix.yuma.utils.get
 import re.muwmix.yuma.utils.reportException
 import timber.log.Timber
@@ -45,6 +47,7 @@ import java.io.ObjectOutputStream
 import java.io.ObjectStreamClass
 import java.io.Serializable
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 internal data class QueueSaveSnapshot(
     val currentQueue: Queue,
@@ -65,6 +68,7 @@ internal class QueuePersistenceStore(
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val database: MusicDatabase? = null,
+    private val dislikeStore: DislikeStore? = null,
     private val delegate: Delegate,
 ) {
     interface Delegate {
@@ -90,7 +94,42 @@ internal class QueuePersistenceStore(
     private var restoredQueueBackfillJob: Job? = null
     private var saveJob: Job? = null
     @Volatile
+    private var lastSavedQueueSignature: QueueSignature? = null
+    @Volatile
+    private var lastSavedPlayerStateSignature: PlayerStateSignature? = null
+    @Volatile
     internal var isRestoringPersistentState = false
+
+    private data class QueueSignature(
+        val queueClassName: String,
+        val queueTitle: String?,
+        val currentMediaItemIndex: Int,
+        val mediaIds: List<String>,
+    )
+
+    private data class PlayerStateSignature(
+        val playWhenReady: Boolean,
+        val repeatMode: Int,
+        val shuffleModeEnabled: Boolean,
+        val volume: Float,
+        val currentMediaItemIndex: Int,
+        val playbackState: Int,
+        val positionMs: Long,
+    )
+
+    private fun hasPlayerStateChanged(
+        previous: PlayerStateSignature?,
+        current: PlayerStateSignature,
+    ): Boolean {
+        if (previous == null) return true
+        return previous.playWhenReady != current.playWhenReady ||
+            previous.repeatMode != current.repeatMode ||
+            previous.shuffleModeEnabled != current.shuffleModeEnabled ||
+            previous.volume != current.volume ||
+            previous.currentMediaItemIndex != current.currentMediaItemIndex ||
+            previous.playbackState != current.playbackState ||
+            abs(previous.positionMs - current.positionMs) >= POSITION_CHANGE_THRESHOLD_MS
+    }
 
     inline fun <reified T> readPersistentObject(fileName: String): T? {
         val payload = readPersistentObjectInternal(fileName) ?: return null
@@ -140,6 +179,8 @@ internal class QueuePersistenceStore(
         saveJob?.cancel()
         saveJob = null
         persistentSaveGeneration.incrementAndGet()
+        lastSavedQueueSignature = null
+        lastSavedPlayerStateSignature = null
         synchronized(persistentStateLock) {
             listOf(PERSISTENT_QUEUE_FILE, PERSISTENT_PLAYER_STATE_FILE, PERSISTENT_AUTOMIX_FILE).forEach { fileName ->
                 val persistentFile = filesDir.resolve(fileName)
@@ -180,46 +221,115 @@ internal class QueuePersistenceStore(
         job.join()
     }
 
+    private data class PreparedSavePayload(
+        val saveGeneration: Long,
+        val queueToWrite: Pair<QueueSignature, PersistQueue>?,
+        val playerStateToWrite: Pair<PlayerStateSignature, PersistPlayerState>?,
+    )
+
+    internal fun captureSaveAction(): (suspend () -> Unit)? {
+        saveJob?.cancel()
+        saveJob = null
+        val saveGeneration = persistentSaveGeneration.get()
+        val payload = captureSavePayloadOnMain(saveGeneration) ?: return null
+        return { writeSavePayloadOnIo(payload) }
+    }
+
     private suspend fun performSaveQueueToDisk() {
         val saveGeneration = persistentSaveGeneration.get()
-        val snapshot = withContext(Dispatchers.Main.immediate) {
-            if (
-                saveGeneration != persistentSaveGeneration.get() ||
-                isRestoringPersistentState ||
-                delegate.isRestoringPersistentState() ||
-                isHydratingRestoredQueue
-            ) {
-                return@withContext null
+        val payload = withContext(Dispatchers.Main.immediate) {
+            captureSavePayloadOnMain(saveGeneration)
+        } ?: return
+        writeSavePayloadOnIo(payload)
+    }
+
+    private fun captureSavePayloadOnMain(saveGeneration: Long): PreparedSavePayload? {
+        if (
+            saveGeneration != persistentSaveGeneration.get() ||
+            isRestoringPersistentState ||
+            delegate.isRestoringPersistentState() ||
+            isHydratingRestoredQueue
+        ) {
+            return null
+        }
+
+        val queueSnapshot = delegate.getSaveSnapshot() ?: return null
+        if (queueSnapshot.mediaItems.isEmpty()) return null
+
+        val queueSignature = QueueSignature(
+            queueClassName = queueSnapshot.currentQueue.javaClass.name,
+            queueTitle = queueSnapshot.queueTitle,
+            currentMediaItemIndex = queueSnapshot.currentMediaItemIndex,
+            mediaIds = queueSnapshot.mediaItems.map { it.mediaId },
+        )
+        val playerStateSignature = PlayerStateSignature(
+            playWhenReady = queueSnapshot.playWhenReady,
+            repeatMode = queueSnapshot.repeatMode,
+            shuffleModeEnabled = queueSnapshot.shuffleModeEnabled,
+            volume = queueSnapshot.volume,
+            currentMediaItemIndex = queueSnapshot.currentMediaItemIndex,
+            playbackState = queueSnapshot.playbackState,
+            positionMs = queueSnapshot.currentPosition,
+        )
+
+        val shouldWriteQueue = queueSignature != lastSavedQueueSignature
+        val shouldWritePlayerState = hasPlayerStateChanged(lastSavedPlayerStateSignature, playerStateSignature)
+        if (!shouldWriteQueue && !shouldWritePlayerState) {
+            return null
+        }
+
+        val persistQueue =
+            if (shouldWriteQueue) {
+                val mediaItemsSnapshot = queueSnapshot.mediaItems.mapNotNull { toPersistableMetadata(it) }
+                if (mediaItemsSnapshot.isEmpty()) return null
+                queueSnapshot.currentQueue.toPersistQueue(
+                    title = queueSnapshot.queueTitle,
+                    items = mediaItemsSnapshot,
+                    mediaItemIndex = queueSnapshot.currentMediaItemIndex,
+                    position = queueSnapshot.currentPosition,
+                )
+            } else {
+                null
             }
 
-            val queueSnapshot = delegate.getSaveSnapshot() ?: return@withContext null
-            val mediaItemsSnapshot = queueSnapshot.mediaItems.mapNotNull { toPersistableMetadata(it) }
-            if (mediaItemsSnapshot.isEmpty()) return@withContext null
+        val persistPlayerState =
+            if (shouldWritePlayerState) {
+                PersistPlayerState(
+                    playWhenReady = queueSnapshot.playWhenReady,
+                    repeatMode = queueSnapshot.repeatMode,
+                    shuffleModeEnabled = queueSnapshot.shuffleModeEnabled,
+                    volume = queueSnapshot.volume,
+                    currentPosition = queueSnapshot.currentPosition,
+                    currentMediaItemIndex = queueSnapshot.currentMediaItemIndex,
+                    playbackState = queueSnapshot.playbackState,
+                )
+            } else {
+                null
+            }
 
-            val persistQueue = queueSnapshot.currentQueue.toPersistQueue(
-                title = queueSnapshot.queueTitle,
-                items = mediaItemsSnapshot,
-                mediaItemIndex = queueSnapshot.currentMediaItemIndex,
-                position = queueSnapshot.currentPosition,
-            )
-            val persistPlayerState = PersistPlayerState(
-                playWhenReady = queueSnapshot.playWhenReady,
-                repeatMode = queueSnapshot.repeatMode,
-                shuffleModeEnabled = queueSnapshot.shuffleModeEnabled,
-                volume = queueSnapshot.volume,
-                currentPosition = queueSnapshot.currentPosition,
-                currentMediaItemIndex = queueSnapshot.currentMediaItemIndex,
-                playbackState = queueSnapshot.playbackState,
-            )
+        return PreparedSavePayload(
+            saveGeneration = saveGeneration,
+            queueToWrite = persistQueue?.let { queueSignature to it },
+            playerStateToWrite = persistPlayerState?.let { playerStateSignature to it },
+        )
+    }
 
-            persistQueue to persistPlayerState
-        } ?: return
-
+    private suspend fun writeSavePayloadOnIo(payload: PreparedSavePayload) {
         withContext(ioDispatcher) {
-            if (saveGeneration != persistentSaveGeneration.get()) return@withContext
-            writePersistentObject(PERSISTENT_QUEUE_FILE, snapshot.first)
-            if (saveGeneration != persistentSaveGeneration.get()) return@withContext
-            writePersistentObject(PERSISTENT_PLAYER_STATE_FILE, snapshot.second)
+            payload.queueToWrite?.let { (queueSignature, persistQueue) ->
+                if (payload.saveGeneration != persistentSaveGeneration.get()) return@withContext
+                writePersistentObject(PERSISTENT_QUEUE_FILE, persistQueue)
+                if (payload.saveGeneration == persistentSaveGeneration.get()) {
+                    lastSavedQueueSignature = queueSignature
+                }
+            }
+            payload.playerStateToWrite?.let { (playerStateSignature, persistPlayerState) ->
+                if (payload.saveGeneration != persistentSaveGeneration.get()) return@withContext
+                writePersistentObject(PERSISTENT_PLAYER_STATE_FILE, persistPlayerState)
+                if (payload.saveGeneration == persistentSaveGeneration.get()) {
+                    lastSavedPlayerStateSignature = playerStateSignature
+                }
+            }
         }
     }
 
@@ -234,15 +344,22 @@ internal class QueuePersistenceStore(
         val hideVideo = dataStore.get(HideVideoKey, false)
         val blockedIds = database?.getBlockedArtistIds()?.toSet().orEmpty()
         val blockedNames = database?.getBlockedArtistNames()?.map { it.trim().lowercase() }?.filter { it.isNotBlank() }?.toSet().orEmpty()
+        val dislikedIds = withContext(ioDispatcher) {
+            dislikeStore?.loadExpandedDislikedIds(database).orEmpty()
+        }
         val initialStatus =
             itemQueue
                 .getInitialStatus()
                 .filterExplicit(hideExplicit)
                 .filterVideo(hideVideo)
                 .filterBlockedArtists(blockedIds, blockedNames)
+                .filterDisliked(dislikedIds)
         SpotifyPlaceholders.register(initialStatus.items.mapNotNull { it.metadata })
 
         withContext(Dispatchers.Main) {
+            if (!isActive || hydrationGeneration != restoredQueueHydrationGeneration.get()) {
+                return@withContext
+            }
             val items = initialStatus.items
             if (items.isEmpty()) {
                 if (hydrationGeneration == restoredQueueHydrationGeneration.get()) {
@@ -304,6 +421,7 @@ internal class QueuePersistenceStore(
     companion object {
         private const val TAG = "QueuePersistenceStore"
         private const val SAVE_DEBOUNCE_MS = 500L
+        private const val POSITION_CHANGE_THRESHOLD_MS = 1_000L
         private const val LEGACY_PACKAGE_PREFIX = "moe.rukamori.archivetune."
         private const val CURRENT_PACKAGE_PREFIX = "re.muwmix.yuma."
         const val PERSISTENT_QUEUE_FILE = "queue.bin"

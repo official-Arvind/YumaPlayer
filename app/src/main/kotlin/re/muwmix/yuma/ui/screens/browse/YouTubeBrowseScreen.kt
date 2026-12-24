@@ -9,14 +9,11 @@
 package re.muwmix.yuma.ui.screens.browse
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -39,7 +36,6 @@ import re.muwmix.yuma.ui.component.YumaButtonVariant
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -54,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -63,6 +58,7 @@ import androidx.navigation.NavController
 import re.muwmix.yuma.LocalPlayerAwareWindowInsets
 import re.muwmix.yuma.ui.main.LocalPlayerConnection
 import re.muwmix.yuma.R
+import re.muwmix.yuma.constants.HomeShelfThumbnailCornerRadius
 import re.muwmix.yuma.constants.ListItemHeight
 import re.muwmix.yuma.extensions.togglePlayPause
 import re.muwmix.yuma.innertube.models.AlbumItem
@@ -76,16 +72,20 @@ import re.muwmix.yuma.ui.component.LocalMenuState
 import re.muwmix.yuma.ui.component.NavigationTitle
 import re.muwmix.yuma.ui.navigation.containerTransformSource
 import re.muwmix.yuma.ui.component.YouTubeGridItem
+import re.muwmix.yuma.ui.component.YumaEmptyState
+import re.muwmix.yuma.ui.component.YumaMood
 import re.muwmix.yuma.ui.component.YouTubeListItem
 import re.muwmix.yuma.ui.component.shimmer.GridItemPlaceHolder
 import re.muwmix.yuma.ui.component.shimmer.ShimmerHost
 import re.muwmix.yuma.ui.component.shimmer.TextPlaceholder
-import re.muwmix.yuma.ui.haptics.rememberYumaHaptics
 import re.muwmix.yuma.ui.menu.YouTubeAlbumMenu
 import re.muwmix.yuma.ui.menu.YouTubeArtistMenu
 import re.muwmix.yuma.ui.menu.YouTubePlaylistMenu
 import re.muwmix.yuma.ui.menu.YouTubeSongMenu
 import re.muwmix.yuma.ui.screens.browse.youtubeBrowseSongGridItem
+import re.muwmix.yuma.ui.screens.home.HomeLayoutConfig
+import re.muwmix.yuma.ui.settings.SettingsDimensions
+import re.muwmix.yuma.ui.theme.yumaCombinedClickable
 import re.muwmix.yuma.ui.utils.SnapLayoutInfoProvider
 import re.muwmix.yuma.ui.utils.backToMain
 import re.muwmix.yuma.ui.screens.browse.YouTubeBrowseUiState
@@ -98,7 +98,6 @@ fun YouTubeBrowseScreen(
     viewModel: YouTubeBrowseViewModel = hiltViewModel(),
 ) {
     val menuState = LocalMenuState.current
-    val haptics = rememberYumaHaptics()
     val playerConnection = LocalPlayerConnection.current ?: return
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
@@ -155,51 +154,38 @@ fun YouTubeBrowseScreen(
                 }
 
                 YouTubeBrowseUiState.Empty -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.no_results_found),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        YumaButton(
-                            onClick = viewModel::retry,
-                            variant = YumaButtonVariant.Primary,
-                        ) {
-                            Text(stringResource(R.string.retry))
-                        }
-                    }
+                    YumaEmptyState(
+                        title = stringResource(R.string.no_results_found),
+                        mood = YumaMood.Oops,
+                        action = {
+                            YumaButton(
+                                onClick = viewModel::retry,
+                                variant = YumaButtonVariant.Primary,
+                            ) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        },
+                    )
                 }
 
                 is YouTubeBrowseUiState.Error -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = stringResource(state.messageResId),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        YumaButton(
-                            onClick = viewModel::retry,
-                            variant = YumaButtonVariant.Primary,
-                        ) {
-                            Text(stringResource(R.string.retry))
-                        }
-                    }
+                    YumaEmptyState(
+                        title = stringResource(state.messageResId),
+                        mood = YumaMood.Oops,
+                        action = {
+                            YumaButton(
+                                onClick = viewModel::retry,
+                                variant = YumaButtonVariant.Primary,
+                            ) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        },
+                    )
                 }
 
                 is YouTubeBrowseUiState.Success -> {
                     val browseResult = state.result
+                    val cardWidth = HomeLayoutConfig.cardWidth(maxWidth)
                     val horizontalLazyGridItemWidthFactor = if (maxWidth * 0.475f >= 320.dp) 0.475f else 0.9f
                     val lazyGridState = rememberLazyGridState()
                     val snapLayoutInfoProvider =
@@ -212,7 +198,10 @@ fun YouTubeBrowseScreen(
                             )
                         }
                     LazyColumn(
-                        contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+                        contentPadding =
+                            LocalPlayerAwareWindowInsets.current
+                                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                                .asPaddingValues(),
                     ) {
                         browseResult.items.forEachIndexed { index, section ->
                             if (section.items.isNotEmpty()) {
@@ -244,7 +233,10 @@ fun YouTubeBrowseScreen(
                                         key = "row_$sectionKey",
                                         contentType = "media_row",
                                     ) {
-                                        LazyRow {
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = SettingsDimensions.ScreenHorizontalPadding),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
                                             items(
                                                 items = section.items,
                                                 key = { it.id },
@@ -259,6 +251,9 @@ fun YouTubeBrowseScreen(
                                                         },
                                                     isPlaying = isPlaying,
                                                     coroutineScope = coroutineScope,
+                                                    fillMaxWidth = false,
+                                                    thumbnailHeight = cardWidth,
+                                                    thumbnailCornerRadius = HomeShelfThumbnailCornerRadius,
                                                     modifier =
                                                         Modifier
                                                             .containerTransformSource(
@@ -271,7 +266,8 @@ fun YouTubeBrowseScreen(
                                                                     },
                                                                 coverUrl = item.thumbnail,
                                                             )
-                                                            .combinedClickable(
+                                                            .yumaCombinedClickable(
+                                                                pressedScale = 0.96f,
                                                                 onClick = {
                                                                     when (item) {
                                                                         is AlbumItem -> navController.navigate("album/${item.id}")
@@ -281,7 +277,6 @@ fun YouTubeBrowseScreen(
                                                                     }
                                                                 },
                                                                 onLongClick = {
-                                                                    haptics.longPress()
                                                                     menuState.show {
                                                                         when (item) {
                                                                             is SongItem -> YouTubeSongMenu(
@@ -303,7 +298,6 @@ fun YouTubeBrowseScreen(
                                                                                 coroutineScope = coroutineScope,
                                                                                 onDismiss = menuState::dismiss,
                                                                             )
-                                                                            else -> Unit
                                                                         }
                                                                     }
                                                                 },

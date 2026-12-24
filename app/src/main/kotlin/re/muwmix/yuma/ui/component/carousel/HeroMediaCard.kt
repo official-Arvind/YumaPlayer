@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,9 +55,32 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Scale
 import re.muwmix.yuma.LocalAnimationsDisabled
 import re.muwmix.yuma.R
 import re.muwmix.yuma.ui.component.heroScrollCoverMotion
+import re.muwmix.yuma.ui.screens.home.HomeLayoutConfig
+import re.muwmix.yuma.ui.utils.resize
+
+@Composable
+internal fun rememberHeroImageSizePx(): Pair<Int, Int> {
+    val density = LocalDensity.current
+    val containerWidthPx = LocalWindowInfo.current.containerSize.width
+    val effectiveWidthPx = if (containerWidthPx > 0) containerWidthPx else 1080
+    val widthDp = with(density) { effectiveWidthPx.toDp() }
+    val heightDp = HomeLayoutConfig.heroCarouselHeight(widthDp)
+    return remember(density, effectiveWidthPx, heightDp) {
+        val rawHeightPx = with(density) { heightDp.roundToPx() }.coerceAtLeast(1)
+        val maxDim = maxOf(effectiveWidthPx, rawHeightPx)
+        if (maxDim > 1080) {
+            val scale = 1080f / maxDim
+            (effectiveWidthPx * scale).toInt().coerceAtLeast(1) to
+                (rawHeightPx * scale).toInt().coerceAtLeast(1)
+        } else {
+            effectiveWidthPx to rawHeightPx
+        }
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -75,15 +100,29 @@ internal fun HeroMediaCard(
     trailingIconRes: Int? = null,
 ) {
     val context = LocalContext.current
-    val imageRequest = remember(item.thumbnailUrl, context) {
+    val (wPx, hPx) = rememberHeroImageSizePx()
+    val imageRequest = remember(item.thumbnailUrl, wPx, hPx, context) {
         ImageRequest.Builder(context)
-            .data(item.thumbnailUrl)
+            .data(item.thumbnailUrl?.resize(wPx, hPx))
+            .size(wPx, hPx)
+            .scale(Scale.FILL)
             .crossfade(true)
             .build()
     }
     val mediaLayer = rememberGraphicsLayer()
     val scrollProgress = LocalHeroScrollProgress.current
     val animationsDisabled = LocalAnimationsDisabled.current
+    val topBlurRadius = if (edgeBlur) {
+        HeroBlurEffectCache.effectiveRadius(HeroCarouselTokens.TopBlurRadius * blurFactor)
+    } else {
+        0f
+    }
+    val bottomBlurRadius = if (edgeBlur) {
+        HeroBlurEffectCache.effectiveRadius(HeroCarouselTokens.BottomBlurRadius * blurFactor)
+    } else {
+        0f
+    }
+    val hasBlurBands = topBlurRadius > 0f || bottomBlurRadius > 0f
 
     HeroPageWipe(
         pageOffset = pageOffset,
@@ -110,7 +149,7 @@ internal fun HeroMediaCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (edgeBlur) {
+                        if (hasBlurBands) {
                             Modifier.drawWithContent {
                                 mediaLayer.record { this@drawWithContent.drawContent() }
                                 drawLayer(mediaLayer)
@@ -128,18 +167,20 @@ internal fun HeroMediaCard(
                 )
             }
 
-            if (edgeBlur) {
+            if (topBlurRadius > 0f) {
                 HeroBlurBand(
                     mediaLayer = mediaLayer,
                     atTop = true,
                     heightFraction = HeroCarouselTokens.TopBlurHeightFraction,
-                    radius = HeroCarouselTokens.TopBlurRadius * blurFactor,
+                    radius = topBlurRadius,
                 )
+            }
+            if (bottomBlurRadius > 0f) {
                 HeroBlurBand(
                     mediaLayer = mediaLayer,
                     atTop = false,
                     heightFraction = HeroCarouselTokens.BottomBlurHeightFraction,
-                    radius = HeroCarouselTokens.BottomBlurRadius * blurFactor,
+                    radius = bottomBlurRadius,
                 )
             }
 
@@ -155,7 +196,7 @@ internal fun HeroMediaCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 64.dp)
             ) {
                 val labelText = if (isThisPlaying) {
                     stringResource(R.string.now_playing)
@@ -182,8 +223,16 @@ internal fun HeroMediaCard(
                             Spacer(modifier = Modifier.width(6.dp))
                         }
                         if (!seedCoverUrl.isNullOrBlank()) {
+                            val seedSizePx = with(LocalDensity.current) { 18.dp.roundToPx().coerceAtLeast(1) }
+                            val seedRequest = remember(seedCoverUrl, seedSizePx, context) {
+                                ImageRequest.Builder(context)
+                                    .data(seedCoverUrl.resize(seedSizePx, seedSizePx))
+                                    .size(seedSizePx, seedSizePx)
+                                    .scale(Scale.FILL)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = seedCoverUrl,
+                                model = seedRequest,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -259,7 +308,7 @@ internal fun HeroMediaCard(
                             painter = painterResource(resolvedLeadingIcon),
                             contentDescription = null,
                             tint = HeroCarouselTokens.ArtOverlayButtonContent,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
@@ -291,6 +340,9 @@ private fun BoxScope.HeroBlurBand(
     heightFraction: Float,
     radius: Float,
 ) {
+    val effectiveRadius = HeroBlurEffectCache.effectiveRadius(radius)
+    if (effectiveRadius <= 0f) return
+
     val mask = remember(atTop) {
         if (atTop) {
             Brush.verticalGradient(
