@@ -740,10 +740,16 @@ class MusicService : MediaLibraryService() {
         intent: Intent?,
         flags: Int,
         startId: Int,
-    ): Int =
-        serviceLifecycle.onStartCommand(intent, flags, startId) {
-            super.onStartCommand(intent, flags, startId)
+    ): Int {
+        val result =
+            serviceLifecycle.onStartCommand(intent, flags, startId) {
+                super.onStartCommand(intent, flags, startId)
+            }
+        if (intent?.action == DjControlReceiver.ACTION_DJ_COMMAND) {
+            handleDjCommand(intent)
         }
+        return result
+    }
 
     override fun onUpdateNotification(
         session: MediaSession,
