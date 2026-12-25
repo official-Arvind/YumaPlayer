@@ -36,6 +36,8 @@ import re.muwmix.yuma.models.toMediaMetadata
 import re.muwmix.yuma.playback.queues.YouTubeQueue
 import re.muwmix.yuma.ui.component.LocalMenuState
 import re.muwmix.yuma.ui.component.YouTubeListItem
+import re.muwmix.yuma.ui.component.YumaEmptyState
+import re.muwmix.yuma.ui.component.YumaMood
 import re.muwmix.yuma.ui.haptics.rememberYumaHaptics
 import re.muwmix.yuma.ui.menu.*
 import re.muwmix.yuma.ui.screens.search.OnlineSearchSuggestionViewModel
@@ -197,38 +199,53 @@ fun OnlineSearchScreen(
                 onQueryChange = onQueryChange,
             )
 
-            if (viewState.items.isNotEmpty()) {
+            if (query.isBlank() && viewState.history.isEmpty() && viewState.items.isEmpty()) {
                 item(
-                    key = "top_results_header",
-                    contentType = "section_header",
+                    key = "online_search_empty",
+                    contentType = "empty_state",
                 ) {
-                    SearchSectionHeader(
-                        title = stringResource(R.string.top_results),
-                        pureBlack = pureBlack,
-                        modifier = Modifier.animateItem(),
+                    YumaEmptyState(
+                        title = stringResource(R.string.search_yt_music),
+                        mood = YumaMood.Search,
+                        modifier = Modifier.fillParentMaxSize(),
                     )
                 }
             }
 
-            itemsIndexed(
-                items = distinctResultItems,
-                key = { _, item -> "item_${item.id}" },
-                contentType = { _, item -> item::class },
-            ) { index, item ->
-                val isActive =
-                    when (item) {
-                        is SongItem -> mediaMetadata?.id == item.id
-                        is AlbumItem -> mediaMetadata?.album?.id == item.id
-                        else -> false
+            if (query.isNotBlank()) {
+                if (viewState.items.isNotEmpty()) {
+                    item(
+                        key = "top_results_header",
+                        contentType = "section_header",
+                    ) {
+                        SearchSectionHeader(
+                            title = stringResource(R.string.top_results),
+                            pureBlack = pureBlack,
+                            modifier = Modifier.animateItem(),
+                        )
                     }
-                OnlineSearchResultRow(
-                    item = item,
-                    isActive = isActive,
-                    isPlaying = isPlaying,
-                    position = yumaSegmentPosition(index, distinctResultItems.size),
-                    onClick = { onSearchResultClick(item) },
-                    onMenuClick = { onSearchResultMenuClick(item) },
-                )
+                }
+
+                itemsIndexed(
+                    items = distinctResultItems,
+                    key = { _, item -> "item_${item.id}" },
+                    contentType = { _, item -> item::class },
+                ) { index, item ->
+                    val isActive =
+                        when (item) {
+                            is SongItem -> mediaMetadata?.id == item.id
+                            is AlbumItem -> mediaMetadata?.album?.id == item.id
+                            else -> false
+                        }
+                    OnlineSearchResultRow(
+                        item = item,
+                        isActive = isActive,
+                        isPlaying = isPlaying,
+                        position = yumaSegmentPosition(index, distinctResultItems.size),
+                        onClick = { onSearchResultClick(item) },
+                        onMenuClick = { onSearchResultMenuClick(item) },
+                    )
+                }
             }
         }
     }

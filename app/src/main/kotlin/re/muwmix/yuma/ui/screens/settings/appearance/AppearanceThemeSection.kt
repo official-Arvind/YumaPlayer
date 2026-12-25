@@ -123,7 +123,6 @@ fun AppearanceThemeSection(
         item(visible = !dynamicTheme || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             SwitchPreference(
                 title = { Text(stringResource(R.string.random_theme_on_startup)) },
-                description = stringResource(R.string.random_theme_on_startup_desc),
                 icon = { Icon(painterResource(R.drawable.shuffle), null, modifier = Modifier.size(24.dp)) },
                 checked = randomThemeOnStartup,
                 onCheckedChange = onRandomThemeOnStartupChange,
@@ -169,7 +168,6 @@ fun AppearanceThemeSection(
         item {
             SwitchPreference(
                 title = { Text(stringResource(R.string.splash_overlay_enabled)) },
-                description = stringResource(R.string.splash_overlay_enabled_desc),
                 icon = { Icon(painterResource(R.drawable.auto_awesome), null, modifier = Modifier.size(24.dp)) },
                 checked = splashOverlayEnabled,
                 onCheckedChange = onSplashOverlayEnabledChange,
@@ -241,7 +239,6 @@ fun AppearanceThemeSection(
         item {
             SwitchPreference(
                 title = { Text(stringResource(R.string.dot_matrix_accents)) },
-                description = stringResource(R.string.dot_matrix_accents_desc),
                 icon = { Icon(painterResource(R.drawable.text_fields), null, modifier = Modifier.size(24.dp)) },
                 checked = dotMatrixAccents,
                 onCheckedChange = onDotMatrixAccentsChange,

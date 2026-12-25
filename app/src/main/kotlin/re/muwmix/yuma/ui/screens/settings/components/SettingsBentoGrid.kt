@@ -286,11 +286,11 @@ private fun SettingsBentoTile(
         Icon(
             painter = item.iconRes?.let { painterResource(id = it) } ?: item.icon,
             contentDescription = null,
-            tint = effectiveAccent.copy(alpha = 0.20f),
+            tint = effectiveAccent.copy(alpha = SettingsDimensions.BackgroundGlyphAlpha),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .offset(x = 14.dp, y = 14.dp)
-                .size(72.dp)
+                .offset(x = 18.dp, y = 18.dp)
+                .size(60.dp)
                 .graphicsLayer { rotationZ = -12f },
         )
         if (isWide) {
