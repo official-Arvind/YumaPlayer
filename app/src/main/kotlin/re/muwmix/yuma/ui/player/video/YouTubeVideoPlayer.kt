@@ -560,10 +560,10 @@ internal fun VideoQualityPickerPopup(
                 val label =
                     when (quality) {
                         VideoQuality.AUTO -> "Auto"
-                        VideoQuality.P1080 -> "1080p HD"
-                        VideoQuality.P720 -> "720p HD"
-                        VideoQuality.P480 -> "480p"
-                        VideoQuality.P360 -> "360p"
+                        VideoQuality.Q_1080P -> "1080p HD"
+                        VideoQuality.Q_720P -> "720p HD"
+                        VideoQuality.Q_480P -> "480p"
+                        VideoQuality.Q_360P -> "360p"
                     }
                 Row(
                     modifier =

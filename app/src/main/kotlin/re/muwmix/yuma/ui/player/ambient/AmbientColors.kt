@@ -30,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import re.muwmix.yuma.playback.video.rgbToHsl
 import kotlin.math.abs
 
 private const val FadeMs = 1_400
@@ -270,4 +269,33 @@ private fun clampTone(argb: Int, satBoost: Float, minSat: Float, maxSat: Float, 
     val sat = (hsl[1] * satBoost).coerceIn(minSat, maxSat)
     val light = hsl[2].coerceIn(minLight, maxLight)
     return Color.hsl(hsl[0], sat, light)
+}
+
+internal fun rgbToHsl(r: Int, g: Int, b: Int, out: FloatArray) {
+    val rf = r / 255f
+    val gf = g / 255f
+    val bf = b / 255f
+    val max = maxOf(rf, gf, bf)
+    val min = minOf(rf, gf, bf)
+    val delta = max - min
+    val l = (max + min) / 2f
+    val h: Float
+    val s: Float
+    if (delta == 0f) {
+        h = 0f
+        s = 0f
+    } else {
+        val denom = 1f - abs(2f * l - 1f)
+        s = if (denom <= 0f) 0f else delta / denom
+        var rawH = when (max) {
+            rf -> ((gf - bf) / delta) % 6f
+            gf -> (bf - rf) / delta + 2f
+            else -> (rf - gf) / delta + 4f
+        } * 60f
+        if (rawH < 0f) rawH += 360f
+        h = rawH
+    }
+    out[0] = h
+    out[1] = s.coerceIn(0f, 1f)
+    out[2] = l.coerceIn(0f, 1f)
 }
