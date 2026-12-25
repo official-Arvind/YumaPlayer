@@ -110,15 +110,7 @@ internal fun PlayerMenuContent(
         }
 
         if (!isLocalMedia) {
-            item {
-                PlayerMenuVideoSection(
-                    songId = mediaMetadata.id,
-                    onEnterFullscreen = {
-                        onDismiss()
-                        re.muwmix.yuma.playback.video.YouTubeVideoModeState.enterFullscreen()
-                    },
-                )
-            }
+
 
             item {
                 PlayerMenuDownloadSection(

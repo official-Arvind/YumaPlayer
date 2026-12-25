@@ -99,29 +99,7 @@ fun PlayerBottomBar(
         ) {
             onAction(PlayerAction.Lyrics)
         }
-        if (youtubeVideoEnabled || isCanvasReady) {
-            PlayerModeChip(
-                label = stringResource(modeLabelRes),
-                isVideoModeOn = isVideoModeActive,
-                enabled = enabled && youtubeVideoEnabled,
-                onClick = {
-                    if (!isVideoModeActive && !hasVideoAvailable) {
-                        scope.launch {
-                            snackbarHostState?.currentSnackbarData?.dismiss()
-                            snackbarHostState?.showSnackbar(
-                                YumaSnackbarVisuals(
-                                    message = noVideoMessage,
-                                    duration = SnackbarDuration.Short,
-                                    iconRes = R.drawable.close,
-                                ),
-                            )
-                        }
-                    } else {
-                        YouTubeVideoModeState.toggleTrackVideo(state.trackUrl, autoPlayVideoMode)
-                    }
-                },
-            )
-        }
+        // Cover/Video bottom chip removed in favor of top Song | Video pill in PlayerToolbar
         AiryIconButton(
             iconRes = R.drawable.queue_music,
             tint = queueColor,
