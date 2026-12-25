@@ -191,6 +191,7 @@ internal fun PlayerProgressSlider(
         0f
     }
 
+    val sliderInteractionSource = remember { MutableInteractionSource() }
     Canvas(
         modifier = modifier
             .fillMaxWidth()

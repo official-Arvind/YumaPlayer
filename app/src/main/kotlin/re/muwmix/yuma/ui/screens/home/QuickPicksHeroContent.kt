@@ -336,7 +336,7 @@ internal fun QuickPicksHeroContent(
                 }
             }
     ) {
-        val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth, isTv = LocalIsTvDevice.current)
+        val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth)
 
         HeroCarousel(
             displayItems = displayItems,
