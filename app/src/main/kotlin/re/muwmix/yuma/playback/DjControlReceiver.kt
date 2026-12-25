@@ -34,7 +34,7 @@ import re.muwmix.yuma.innertube.models.WatchEndpoint
 import re.muwmix.yuma.models.MediaMetadata
 import re.muwmix.yuma.playback.queues.ListQueue
 import re.muwmix.yuma.playback.queues.YouTubeQueue
-import re.muwmix.yuma.playback.video.YouTubeVideoModeState
+import re.muwmix.yuma.playback.video.YumaVideoModeController
 import re.muwmix.yuma.utils.dataStore
 import java.io.File
 
@@ -408,14 +408,18 @@ private fun MusicService.applyDjPlaybackMode(
             }
         }
         scope.launch {
-            if (!songId.isNullOrBlank()) {
-                YouTubeVideoModeState.clearTrackOverride(songId)
+            val meta = currentMediaMetadata.value ?: player.currentMetadata
+            val targetId = songId?.takeIf { it.isNotBlank() } ?: meta?.id ?: player.currentMediaItem?.mediaId
+            if (!targetId.isNullOrBlank()) {
+                videoModeController.setVideoMode(
+                    enabled = wantVideo,
+                    sourceSongId = targetId,
+                    title = meta?.title.orEmpty(),
+                    artists = meta?.artists?.map { it.name }.orEmpty(),
+                    durationSec = meta?.duration?.takeIf { it > 0 },
+                )
             }
-            if (wantVideo && fullscreen) {
-                YouTubeVideoModeState.enterFullscreen()
-            } else if (!wantVideo) {
-                YouTubeVideoModeState.exitFullscreen()
-            }
+            YumaVideoModeController.setFullscreenRequested(wantVideo && fullscreen)
         }
     }
     if (openUi) {
@@ -444,7 +448,8 @@ internal fun MusicService.writeDjStatusSnapshot() {
         put("sampleRate", audioFmt?.sampleRate ?: 0)
         put("bitrate", audioFmt?.bitrate ?: 0)
         put("isFlac", (audioFmt?.sampleMimeType?.contains("flac", ignoreCase = true) == true))
-        put("isFullscreenVideo", YouTubeVideoModeState.isFullscreen)
+        put("isVideoMode", videoModeController.isVideoModeEnabled.value)
+        put("isFullscreenVideo", YumaVideoModeController.fullscreenRequested.value)
         put("shuffle", player.shuffleModeEnabled)
         put("repeatMode", player.repeatMode)
         put("volume", player.volume.toDouble())

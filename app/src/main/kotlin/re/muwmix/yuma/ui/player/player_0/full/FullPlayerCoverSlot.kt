@@ -6,25 +6,18 @@
 
 package re.muwmix.yuma.ui.player.player_0.full
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
@@ -33,28 +26,42 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import re.muwmix.yuma.playback.video.YouTubeVideoSessions
 import re.muwmix.yuma.ui.player.player_0.FullPlayerMotionState
 import re.muwmix.yuma.ui.player.player_0.LocalCanvasPlaybackController
 import re.muwmix.yuma.ui.player.player_0.LocalCoverMorphState
-import re.muwmix.yuma.ui.player.player_0.LocalSongCarousel
 import re.muwmix.yuma.ui.player.player_0.PlayerCanvasState
 import re.muwmix.yuma.ui.player.player_0.PlayerCoverCard
 import re.muwmix.yuma.ui.component.LikeBurstState
 import re.muwmix.yuma.ui.player.player_0.PlayerCoverGlow
 import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
 import re.muwmix.yuma.ui.player.player_0.playerArtworkFade
-import re.muwmix.yuma.ui.player.video.LocalResolvedTrackVideo
-import re.muwmix.yuma.ui.player.video.rememberResolvedTrackVideo
 import re.muwmix.yuma.ui.state.PlayerUiState
 import re.muwmix.yuma.LocalAnimationsDisabled
+import re.muwmix.yuma.ui.main.LocalPlayerConnection
 import re.muwmix.yuma.constants.DisablePlayerCoverAnimationsKey
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.flow.StateFlow
+import re.muwmix.yuma.constants.AutoPlayVideoModeKey
+import re.muwmix.yuma.constants.VideoKeepScreenOnKey
+import re.muwmix.yuma.constants.VideoQuality
+import re.muwmix.yuma.constants.VideoQualityKey
+import re.muwmix.yuma.constants.VideoResizeMode
+import re.muwmix.yuma.constants.VideoResizeModeKey
+import re.muwmix.yuma.constants.YouTubeVideoEnabledKey
+import re.muwmix.yuma.playback.video.YumaVideoModeController
+import re.muwmix.yuma.ui.player.video.FullscreenYouTubeVideoDialog
+import re.muwmix.yuma.ui.player.video.YouTubeVideoPlayer
+import re.muwmix.yuma.utils.isLocalMediaId
+import re.muwmix.yuma.utils.rememberEnumPreference
 import re.muwmix.yuma.utils.rememberPreference
 
 @Composable
 internal fun FullPlayerCoverSlot(
     state: PlayerUiState,
+    playbackProgress: StateFlow<Long>,
     canvasState: PlayerCanvasState,
     motionState: FullPlayerMotionState,
     rootCoordinates: LayoutCoordinates?,
@@ -77,6 +84,30 @@ internal fun FullPlayerCoverSlot(
         isPlaying = state.isPlaying,
         disabled = disableCoverAnimations,
     )
+    val (youtubeVideoEnabled) = rememberPreference(YouTubeVideoEnabledKey, defaultValue = true)
+    val (videoResizeMode) = rememberEnumPreference(VideoResizeModeKey, defaultValue = VideoResizeMode.FIT)
+    val (autoPlayVideoMode) = rememberPreference(AutoPlayVideoModeKey, defaultValue = false)
+    val (videoKeepScreenOn) = rememberPreference(VideoKeepScreenOnKey, defaultValue = true)
+
+    val canPlayYouTubeVideo =
+        youtubeVideoEnabled &&
+            state.trackUrl.isNotBlank() &&
+            !state.trackUrl.isLocalMediaId()
+    val mainPlayer = LocalPlayerConnection.current?.localPlayer
+    val isVideoActive = canPlayYouTubeVideo && state.isVideoMode
+    val isFullscreenVideo by YumaVideoModeController.fullscreenRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(state.isVideoMode) {
+        if (!state.isVideoMode && isFullscreenVideo) {
+            YumaVideoModeController.setFullscreenRequested(false)
+        }
+    }
+
+    LaunchedEffect(state.trackUrl, autoPlayVideoMode, youtubeVideoEnabled) {
+        if (youtubeVideoEnabled && autoPlayVideoMode && canPlayYouTubeVideo && !state.isVideoMode) {
+            onAction(PlayerAction.SetVideoMode(true))
+        }
+    }
+
     val coverMorphState = LocalCoverMorphState.current
     val isSharedCanvasMounted = LocalCanvasPlaybackController.current != null
 
@@ -103,55 +134,10 @@ internal fun FullPlayerCoverSlot(
     var cardWidthPx by remember { mutableFloatStateOf(0f) }
     var cardTopInRoot by remember { mutableFloatStateOf(0f) }
 
-    val resolvedVideo = LocalResolvedTrackVideo.current ?: rememberResolvedTrackVideo(state)
-    val isSheetSettled by remember(slideOffset) {
-        derivedStateOf { slideOffset() >= 0.99f }
-    }
-    val isQueueOpen by remember(queueFractionProvider) {
-        derivedStateOf { queueFractionProvider().coerceIn(0f, 1f) > 0.05f }
-    }
-    val activeSession = YouTubeVideoSessions.showing
-    val hasValidVideoAspect = !state.isImmersiveEnabled &&
-        !motionState.isOverlayVisible &&
-        resolvedVideo.hasCandidate &&
-        activeSession != null &&
-        activeSession.videoId == resolvedVideo.omv?.targetVideoId &&
-        activeSession.hasFrame &&
-        activeSession.failures == 0 &&
-        activeSession.aspect > 0f
-
-    var settledTargetAspect by remember { mutableFloatStateOf(1f) }
-    if (isSheetSettled) {
-        settledTargetAspect = if (hasValidVideoAspect && !isQueueOpen) {
-            activeSession.aspect.coerceIn(1f, 4f / 3f)
-        } else {
-            1f
-        }
-    }
-    val cardAspectRatio by animateFloatAsState(
-        targetValue = settledTargetAspect,
-        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-        label = "CardVideoAspectRatio",
-    )
-    val horizontalPadding by animateDpAsState(
-        targetValue = if (isSheetSettled && hasValidVideoAspect && !isQueueOpen) 4.dp else 22.dp,
-        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-        label = "CoverHorizontalPadding",
-    )
-    var showVideoFullscreen by remember(state.trackUrl) { mutableStateOf(false) }
-    LaunchedEffect(showVideoFullscreen, hasValidVideoAspect) {
-        if (!hasValidVideoAspect) {
-            showVideoFullscreen = false
-        } else if (showVideoFullscreen) {
-            delay(3000L)
-            showVideoFullscreen = false
-        }
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = horizontalPadding)
+            .padding(horizontal = 22.dp)
             .onGloballyPositioned { slotCoords ->
                 if (rootCoordinates != null && rootCoordinates.isAttached && slotCoords.isAttached) {
                     val top = rootCoordinates.localPositionOf(slotCoords, Offset.Zero).y
@@ -165,80 +151,47 @@ internal fun FullPlayerCoverSlot(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f),
-            contentAlignment = Alignment.Center,
+                .aspectRatio(1f)
+                .onSizeChanged { size ->
+                    cardWidthPx = if (size.width > 0) size.width.toFloat() else 0f
+                }
+                .graphicsLayer {
+                    val isCoverVisible = (!state.isImmersiveEnabled || isVideoActive) && !motionState.isOverlayVisible
+                    val effectiveScale = if (isVideoActive) 1f else playPauseScaleState.value
+                    coverMorphState?.updateFullCardScale(playPauseScaleState.value)
+
+                    val kinematics = calculateCoverKinematics(
+                        q = queueFractionProvider().coerceIn(0f, 1f),
+                        playPauseScale = effectiveScale,
+                        isCoverVisible = isCoverVisible,
+                        safeWidthPx = safeWidthPx,
+                        cardWidthPx = cardWidthPx,
+                        cardTopInRoot = cardTopInRoot,
+                        toolbarTopInRoot = toolbarTopInRoot,
+                        rootHeightPx = rootHeightPx,
+                        capsuleHeaderHeightPx = capsuleHeaderHeightPx,
+                        extraLiftPx = 40.dp.toPx(),
+                        gapPx = 16.dp.toPx(),
+                    )
+                    val hideForMorph = !state.isImmersiveEnabled && !isVideoActive && (coverMorphState?.isMorphActive() == true)
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                    scaleX = kinematics.scale
+                    scaleY = kinematics.scale
+                    translationY = kinematics.translationY
+                    alpha = if (hideForMorph) 0f else kinematics.alpha
+                }
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(cardAspectRatio)
-                    .onSizeChanged { size ->
-                        cardWidthPx = if (size.width > 0) size.width.toFloat() else 0f
-                    }
-                    .graphicsLayer {
-                        val isCoverVisible = !state.isImmersiveEnabled && !motionState.isOverlayVisible
-                        val effectiveScale = playPauseScaleState.value
-                        coverMorphState?.updateFullCardScale(playPauseScaleState.value)
-
-                        val kinematics = calculateCoverKinematics(
-                            q = queueFractionProvider().coerceIn(0f, 1f),
-                            playPauseScale = effectiveScale,
-                            isCoverVisible = isCoverVisible,
-                            safeWidthPx = safeWidthPx,
-                            cardWidthPx = cardWidthPx,
-                            cardTopInRoot = cardTopInRoot,
-                            toolbarTopInRoot = toolbarTopInRoot,
-                            rootHeightPx = rootHeightPx,
-                            capsuleHeaderHeightPx = capsuleHeaderHeightPx,
-                            extraLiftPx = 40.dp.toPx(),
-                            gapPx = 16.dp.toPx(),
-                        )
-                        val hideForMorph = !state.isImmersiveEnabled && (coverMorphState?.isMorphActive() == true)
-                        transformOrigin = TransformOrigin(0.5f, 0f)
-                        scaleX = kinematics.scale
-                        scaleY = kinematics.scale
-                        translationY = kinematics.translationY
-                        alpha = if (hideForMorph) 0f else kinematics.alpha
-                    }
+                    .fillMaxSize()
+                    .playerArtworkFade(queueFractionProvider)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .playerArtworkFade(queueFractionProvider)
-                ) {
-                    if (isCoverGlowEnabled) {
-                        val isCanvasGlassActive = !state.isImmersiveEnabled &&
-                            isSharedCanvasMounted &&
-                            canvasState.isCanvasEnabled &&
-                            canvasState.artwork != null &&
-                            LocalCanvasPlaybackController.current?.isVideoReady == true
-                        val preferLiveGlass = hasValidVideoAspect || isCanvasGlassActive
-                        val carousel = LocalSongCarousel.current
-                        if (carousel != null && carousel.slots.isNotEmpty()) {
-                            for (slot in carousel.slots) {
-                                key(slot.uid) {
-                                    val slotUrl = slot.artworkUri?.trim()?.takeIf(String::isNotBlank)
-                                    PlayerCoverGlow(
-                                        coverUrl = slotUrl,
-                                        enabled = true,
-                                        preferLiveGlass = preferLiveGlass && slot.step == carousel.step,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                alpha = carousel.crossfadeAlpha(slot)
-                                            },
-                                    )
-                                }
-                            }
-                        } else {
-                            PlayerCoverGlow(
-                                coverUrl = state.coverUrl,
-                                enabled = true,
-                                preferLiveGlass = preferLiveGlass,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
+                if (!isVideoActive) {
+                    PlayerCoverGlow(
+                        coverUrl = state.coverUrl,
+                        enabled = isCoverGlowEnabled,
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
                     PlayerCoverCard(
                         coverUrl = state.coverUrl,
@@ -249,41 +202,59 @@ internal fun FullPlayerCoverSlot(
                         artistName = state.artist,
                         isPlaying = state.isPlaying,
                         canvasHostEnabled = !state.isImmersiveEnabled && isSharedCanvasMounted,
-                        isLiveFrameColorsEnabled = state.isBlurBackgroundEnabled || state.isLiveBackgroundEnabled,
                         canvasState = canvasState,
-                        aspectRatio = cardAspectRatio,
                         onNext = { onAction(PlayerAction.Next) },
                         onPrevious = { onAction(PlayerAction.SkipPrevious) },
-                        onTap = if (hasValidVideoAspect) {
-                            { showVideoFullscreen = !showVideoFullscreen }
-                        } else {
-                            null
-                        },
                         onDoubleTap = likeBurst?.let { burst ->
                             { position ->
                                 burst.likeFromDoubleTap(position, state.isLiked) {
                                     onAction(PlayerAction.Like)
                                 }
                             }
-                        },
-                        videoOverlay = if (!state.isImmersiveEnabled) {
-                            {
-                                VideoCoverOverlay(
-                                    state = state,
-                                    isCoverOverlayVisible = motionState.isOverlayVisible,
-                                    slideOffset = slideOffset,
-                                    queueFractionProvider = queueFractionProvider,
-                                    lyricsFractionProvider = lyricsFractionProvider,
-                                    showFullscreenButton = showVideoFullscreen,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        } else {
-                            null
-                        },
+                        }
+                    )
+                } else {
+                    val isVideoCardVisible by remember(slideOffset, queueFractionProvider, lyricsFractionProvider, isFullscreenVideo) {
+                        derivedStateOf {
+                            !isFullscreenVideo &&
+                                slideOffset() > 0.25f &&
+                                queueFractionProvider() < 0.7f &&
+                                lyricsFractionProvider() < 0.7f
+                        }
+                    }
+                    YouTubeVideoPlayer(
+                        player = mainPlayer,
+                        videoModeState = state.videoModeState,
+                        coverUrl = state.coverUrl,
+                        isPlaying = state.isPlaying,
+                        resizeMode = videoResizeMode,
+                        keepScreenOn = videoKeepScreenOn,
+                        isVisible = isVideoCardVisible,
+                        onRetry = { onAction(PlayerAction.SetVideoMode(true)) },
+                        onSwitchToSong = { onAction(PlayerAction.SetVideoMode(false)) },
+                        onAction = onAction,
+                        onToggleFullscreen = { YumaVideoModeController.setFullscreenRequested(true) },
+                        cornerRadius = 24.dp,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
         }
+    }
+
+    if (isVideoActive && isFullscreenVideo) {
+        FullscreenYouTubeVideoDialog(
+            player = mainPlayer,
+            videoModeState = state.videoModeState,
+            coverUrl = state.coverUrl,
+            title = state.title,
+            isPlaying = state.isPlaying,
+            resizeMode = videoResizeMode,
+            keepScreenOn = videoKeepScreenOn,
+            onRetry = { onAction(PlayerAction.SetVideoMode(true)) },
+            onAction = onAction,
+            onSwitchToSong = { onAction(PlayerAction.SetVideoMode(false)) },
+            onDismiss = { YumaVideoModeController.setFullscreenRequested(false) },
+        )
     }
 }

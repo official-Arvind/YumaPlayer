@@ -47,7 +47,6 @@ import re.muwmix.yuma.ui.player.ambient.FollowPicture
 import re.muwmix.yuma.ui.player.ambient.LocalAmbientColors
 import re.muwmix.yuma.ui.player.ambient.rememberAmbientColors
 import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
-import re.muwmix.yuma.ui.player.video.LocalResolvedTrackVideo
 import re.muwmix.yuma.ui.state.PlayerUiState
 
 @Composable
@@ -322,16 +321,6 @@ fun PlayerBackgroundLayers(
                 modifier = Modifier.align(Alignment.TopCenter),
                 likeBurst = likeBurst,
                 onAction = onAction
-            )
-        } else if (state.isImmersiveEnabled && LocalResolvedTrackVideo.current?.hasCandidate == true) {
-            ImmersiveVideoLayer(
-                state = state,
-                isOverlayVisible = isOverlayVisible,
-                expansionFractionProvider = expansionFractionProvider,
-                lyricsFractionProvider = lyricsFractionProvider,
-                queueFractionProvider = queueFractionProvider,
-                immersiveAlphaProvider = { immersiveTransitionAlpha },
-                queueArtworkFadeProvider = { queueArtworkFade },
             )
         } else {
             val painters = rememberPlayerBackgroundPainters(

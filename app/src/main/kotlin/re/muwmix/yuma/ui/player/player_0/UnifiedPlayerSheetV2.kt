@@ -62,8 +62,6 @@ import re.muwmix.yuma.ui.player.host.MiniPlayerDropState
 import re.muwmix.yuma.ui.player.host.PlayerDockGeometry
 import re.muwmix.yuma.ui.player.player_0.buttons.PlayerAction
 import re.muwmix.yuma.ui.player.player_0.sett.PlayerMenuScreen
-import re.muwmix.yuma.ui.player.video.LocalResolvedTrackVideo
-import re.muwmix.yuma.ui.player.video.ResolvedTrackVideo
 import re.muwmix.yuma.ui.settings.SettingsDimensions
 import re.muwmix.yuma.ui.state.PlayerSheetState
 import re.muwmix.yuma.ui.state.PlayerUiState
@@ -232,8 +230,7 @@ fun UnifiedPlayerSheetV2(
             statusBarTopPx = statusBarTopPx,
         )
 
-        val resolvedVideo = LocalResolvedTrackVideo.current ?: ResolvedTrackVideo()
-        val hasVideoCandidate = resolvedVideo.hasCandidate
+        val hasVideoCandidate = state.isVideoMode
         val canvasState = rememberPlayerCanvasState(
             mediaId = state.trackUrl,
             songTitle = state.title,

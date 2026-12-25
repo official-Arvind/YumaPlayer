@@ -76,14 +76,23 @@ internal fun MusicService.resolvePlaybackDataSpec(
 ): DataSpec {
     if (dataSpec.uri.shouldBypassYouTubeResolver()) return dataSpec
     val mediaId = extractMediaIdFromCacheKey(dataSpec.key ?: return dataSpec)
+    val videoOverrideId = videoModeController.activeAudioOverrideVideoId(mediaId)
+    if (videoOverrideId != null && videoOverrideId != mediaId) {
+        return resolvePlaybackDataSpec(
+            dataSpec = dataSpec.buildUpon().setUri(videoOverrideId).setKey(videoOverrideId).build(),
+            allowCacheShortCircuit = false,
+            preferMp4 = preferMp4,
+        )
+    }
     val startTime = android.os.SystemClock.elapsedRealtime()
-    val currentSource = currentPlaybackSource
+    val isVideoForThisMedia = videoOverrideId != null || videoModeController.isActiveTargetVideoId(mediaId)
+    val currentSource = if (isVideoForThisMedia) PlaybackSource.YT_MUSIC else currentPlaybackSource
 
     val downloadHit = probeCompletedDownloadCache(
         dataSpec = dataSpec,
         mediaId = mediaId,
         currentSource = currentSource,
-        allowCacheShortCircuit = allowCacheShortCircuit,
+        allowCacheShortCircuit = allowCacheShortCircuit && !isVideoForThisMedia,
     )
     if (downloadHit != null) {
         Timber.tag("PlaybackTiming").i(

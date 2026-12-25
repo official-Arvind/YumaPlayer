@@ -33,11 +33,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import re.muwmix.yuma.R
+import re.muwmix.yuma.constants.YouTubeVideoEnabledKey
+import re.muwmix.yuma.utils.isLocalMediaId
 import re.muwmix.yuma.utils.rememberPreference
-import re.muwmix.yuma.playback.video.YouTubeVideoModeState
-import re.muwmix.yuma.constants.AutoPlayVideoModeKey
-import re.muwmix.yuma.ui.main.LocalPlayerConnection
-import re.muwmix.yuma.ui.component.YumaRollingText
 import re.muwmix.yuma.ui.haptics.rememberYumaHaptics
 import re.muwmix.yuma.ui.state.PlayerUiState
 import re.muwmix.yuma.ui.theme.LocalAccentFontFamily
@@ -69,70 +67,69 @@ fun PlayerToolbar(
             .fillMaxWidth()
             .height(56.dp)
     ) {
-        val playerConnection = LocalPlayerConnection.current
-        val currentMediaMeta by (playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) })
-        val currentSongId = currentMediaMeta?.id.orEmpty()
-        val (autoPlayVideoMode) = rememberPreference(AutoPlayVideoModeKey, defaultValue = false)
-        val isVideoModeActive = YouTubeVideoModeState.isVideoEnabledForTrack(currentSongId, autoPlayVideoMode)
-        val showSongVideoPill = currentSongId.isNotBlank() && !currentSongId.startsWith("local:") && !state.isLyricsVisible
+        val (youtubeVideoEnabled) = rememberPreference(YouTubeVideoEnabledKey, defaultValue = true)
+        val showSongVideoToggle =
+            youtubeVideoEnabled &&
+                state.trackUrl.isNotBlank() &&
+                !state.trackUrl.isLocalMediaId()
 
-        if (showSongVideoPill) {
+        if (showSongVideoToggle) {
             SongVideoModeToggle(
-                isVideoMode = isVideoModeActive,
+                isVideoMode = state.isVideoMode,
                 enabled = enabled,
                 onSelectVideo = { wantVideo ->
                     haptics.click()
-                    if (wantVideo != isVideoModeActive) {
-                        YouTubeVideoModeState.toggleTrackVideo(currentSongId, autoPlayVideoMode)
-                    }
+                    onAction(PlayerAction.SetVideoMode(wantVideo))
                 },
                 modifier = Modifier.align(Alignment.Center),
             )
         } else if (!state.isImmersiveEnabled) {
-            val subtitle = state.queueTitle?.takeIf { it.isNotBlank() } ?: state.album?.takeIf { it.isNotBlank() }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.Center)
-                    .padding(horizontal = 48.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.now_playing),
-                    color = Color.White,
-                    fontSize = if (subtitle != null) 12.sp else 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = LocalAccentFontFamily.current,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.graphicsLayer { alpha = 0.6f }
-                )
-                if (subtitle != null) {
-                    val originRoute = state.queueOriginRoute?.takeIf { it.isNotBlank() }
+            run {
+                val subtitle = state.queueTitle?.takeIf { it.isNotBlank() } ?: state.album?.takeIf { it.isNotBlank() }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.Center)
+                        .padding(horizontal = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
                     Text(
-                        text = subtitle,
+                        text = stringResource(R.string.now_playing),
                         color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = LocalArchiveTuneFontFamily.current,
+                        fontSize = if (subtitle != null) 12.sp else 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = LocalAccentFontFamily.current,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .graphicsLayer { alpha = 0.9f }
-                            .then(
-                                if (enabled && originRoute != null) {
-                                    Modifier.clickable {
-                                        haptics.click()
-                                        onAction(PlayerAction.OpenQueueOrigin(originRoute))
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
+                        modifier = Modifier.graphicsLayer { alpha = 0.6f }
                     )
+                    if (subtitle != null) {
+                        val originRoute = state.queueOriginRoute?.takeIf { it.isNotBlank() }
+                        Text(
+                            text = subtitle,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = LocalArchiveTuneFontFamily.current,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .graphicsLayer { alpha = 0.9f }
+                                .then(
+                                    if (enabled && originRoute != null) {
+                                        Modifier.clickable {
+                                            haptics.click()
+                                            onAction(PlayerAction.OpenQueueOrigin(originRoute))
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        )
+                    }
                 }
             }
 
@@ -248,12 +245,12 @@ fun SleepTimerTopBadge(
                 modifier = Modifier.size(14.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
-            YumaRollingText(
+            Text(
                 text = text,
                 color = colorScheme.onSurface.copy(alpha = 0.9f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = LocalAccentFontFamily.current,
+                fontFamily = LocalArchiveTuneFontFamily.current
             )
         }
     }
@@ -269,8 +266,8 @@ private fun SongVideoModeToggle(
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.32f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .background(Color.Black.copy(alpha = 0.52f))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -280,7 +277,7 @@ private fun SongVideoModeToggle(
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(if (songSelected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                .background(if (songSelected) Color.White.copy(alpha = 0.28f) else Color.Transparent)
                 .yumaClickable(enabled = enabled, pressedScale = 0.94f) {
                     if (!songSelected) onSelectVideo(false)
                 }
@@ -289,7 +286,7 @@ private fun SongVideoModeToggle(
         ) {
             Text(
                 text = stringResource(R.string.song_mode),
-                color = if (songSelected) Color.White else Color.White.copy(alpha = 0.62f),
+                color = if (songSelected) Color.White else Color.White.copy(alpha = 0.72f),
                 fontSize = 12.sp,
                 fontWeight = if (songSelected) FontWeight.Bold else FontWeight.Medium,
                 fontFamily = LocalArchiveTuneFontFamily.current,
@@ -300,7 +297,7 @@ private fun SongVideoModeToggle(
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(if (videoSelected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                .background(if (videoSelected) Color.White.copy(alpha = 0.28f) else Color.Transparent)
                 .yumaClickable(enabled = enabled, pressedScale = 0.94f) {
                     if (!videoSelected) onSelectVideo(true)
                 }
@@ -309,7 +306,7 @@ private fun SongVideoModeToggle(
         ) {
             Text(
                 text = stringResource(R.string.video_mode),
-                color = if (videoSelected) Color.White else Color.White.copy(alpha = 0.62f),
+                color = if (videoSelected) Color.White else Color.White.copy(alpha = 0.72f),
                 fontSize = 12.sp,
                 fontWeight = if (videoSelected) FontWeight.Bold else FontWeight.Medium,
                 fontFamily = LocalArchiveTuneFontFamily.current,

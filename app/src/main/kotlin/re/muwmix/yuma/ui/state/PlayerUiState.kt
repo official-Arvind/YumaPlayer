@@ -73,6 +73,8 @@ data class PlayerUiState(
     val aiTranslationError: String? = null,
 
     val isImmersiveEnabled: Boolean = false,
+    val isVideoMode: Boolean = false,
+    val videoModeState: re.muwmix.yuma.playback.video.VideoModeState = re.muwmix.yuma.playback.video.VideoModeState.Idle,
     val showCodecInfo: Boolean = false,
     val isAlbumCoverGlowEnabled: Boolean = false,
     val isLiveBackgroundEnabled: Boolean = false,

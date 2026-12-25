@@ -27,7 +27,6 @@ data class ResolvedMusicVideoCounterpart(
 object MusicVideoResolver {
     private const val TAG = "MusicVideoResolver"
     private const val CACHE_TTL_MS = 6L * 60 * 60 * 1000
-    private const val MISS_CACHE_TTL_MS = 5L * 60 * 1000
     private const val CACHE_MAX_ENTRIES = 200
 
     private data class CacheEntry(
@@ -50,11 +49,7 @@ object MusicVideoResolver {
             val deferred: CompletableDeferred<ResolvedMusicVideoCounterpart?>
             val isOwner: Boolean
             mutex.withLock {
-                cache[songId]
-                    ?.takeIf { entry ->
-                        val ttl = if (entry.resolved != null) CACHE_TTL_MS else MISS_CACHE_TTL_MS
-                        now - entry.cachedAtMs < ttl
-                    }?.let { return@withContext it.resolved }
+                cache[songId]?.takeIf { now - it.cachedAtMs < CACHE_TTL_MS }?.let { return@withContext it.resolved }
                 val existing = inFlight[songId]
                 if (existing != null) {
                     deferred = existing

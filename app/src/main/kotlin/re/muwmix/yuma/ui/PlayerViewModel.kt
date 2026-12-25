@@ -198,6 +198,26 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             connectionHolder.connection
                 .filterNotNull()
+                .flatMapLatest { connection -> connection.videoModeEnabled }
+                .collect { videoMode ->
+                    _uiState.update { current ->
+                        if (current.isVideoMode == videoMode) current else current.copy(isVideoMode = videoMode)
+                    }
+                }
+        }
+        viewModelScope.launch {
+            connectionHolder.connection
+                .filterNotNull()
+                .flatMapLatest { connection -> connection.videoModeState }
+                .collect { vmState ->
+                    _uiState.update { current ->
+                        if (current.videoModeState == vmState) current else current.copy(videoModeState = vmState)
+                    }
+                }
+        }
+        viewModelScope.launch {
+            connectionHolder.connection
+                .filterNotNull()
                 .flatMapLatest { connection -> connection.currentLyrics }
                 .collect { cached ->
                     lyricsDelegate.onCurrentLyricsUpdated(
@@ -285,6 +305,8 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.ToggleCodecInfo -> appearanceStateHolder.toggleCodecInfo()
             is PlayerAction.ToggleAlbumCoverGlow -> appearanceStateHolder.toggleAlbumCoverGlow()
             is PlayerAction.ToggleLiveBackground -> appearanceStateHolder.toggleLiveBackground()
+            is PlayerAction.SetVideoMode -> setVideoMode(action.enabled)
+            is PlayerAction.ToggleVideoMode -> setVideoMode(!_uiState.value.isVideoMode)
             is PlayerAction.UpdateColors -> {
                 appearanceStateHolder.updateColors(action.vibrant, action.darkMuted, action.gradient)
             }
@@ -609,5 +631,13 @@ class PlayerViewModel @Inject constructor(
 
     fun startRomanizationJob(entries: List<LyricsEntry>, generation: Long = lyricsDelegate.currentGeneration) {
         lyricsDelegate.startRomanizationJob(entries, generation)
+    }
+
+    fun setVideoMode(enabled: Boolean) {
+        if (_uiState.value.trackUrl.isLocalMediaId() && enabled) return
+        connectionHolder.connection.value?.setVideoModeEnabled(enabled)
+        _uiState.update { current ->
+            if (current.isVideoMode == enabled) current else current.copy(isVideoMode = enabled)
+        }
     }
 }

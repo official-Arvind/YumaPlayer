@@ -33,10 +33,8 @@ import kotlinx.coroutines.launch
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.AutoPlayVideoModeKey
 import re.muwmix.yuma.constants.YouTubeVideoEnabledKey
-import re.muwmix.yuma.playback.video.YouTubeVideoModeState
 import re.muwmix.yuma.ui.main.LocalSnackbarHostState
 import re.muwmix.yuma.ui.player.player_0.LocalCanvasPlaybackController
-import re.muwmix.yuma.ui.player.video.LocalResolvedTrackVideo
 import re.muwmix.yuma.ui.scaffold.YumaSnackbarVisuals
 import re.muwmix.yuma.ui.state.PlayerUiState
 import re.muwmix.yuma.ui.theme.yumaClickable
@@ -67,13 +65,8 @@ fun PlayerBottomBar(
         AutoPlayVideoModeKey,
         defaultValue = true,
     )
-    val resolvedVideo = LocalResolvedTrackVideo.current
     val isCanvasReady = LocalCanvasPlaybackController.current?.isVideoReady == true
     val isTrackVideoEnabled = youtubeVideoEnabled &&
-        YouTubeVideoModeState.isVideoEnabledForTrack(state.trackUrl, autoPlayVideoMode)
-    val isVideoModeActive = isTrackVideoEnabled && resolvedVideo?.hasCandidate == true
-    val hasVideoAvailable = resolvedVideo?.hasCandidate == true ||
-        YouTubeVideoModeState.isOmvAvailable(state.trackUrl)
     val snackbarHostState = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val noVideoMessage = stringResource(R.string.video_mode_no_video)

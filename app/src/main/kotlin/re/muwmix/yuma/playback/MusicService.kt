@@ -262,6 +262,46 @@ class MusicService : MediaLibraryService() {
         }
     }
 
+    internal val videoModeController: re.muwmix.yuma.playback.video.YumaVideoModeController by lazy {
+        re.muwmix.yuma.playback.video.YumaVideoModeController(
+            context = this,
+            scope = scope,
+            ioScope = ioScope,
+            database = database,
+            playerProvider = { player },
+            onReloadCurrentMediaItem = { seekPositionMs ->
+                val currentIndex = player.currentMediaItemIndex
+                val currentItem = player.currentMediaItem
+                if (currentIndex >= 0 && currentItem != null) {
+                    val wasPlaying = player.playWhenReady
+                    val targetPos = seekPositionMs.coerceAtLeast(0L)
+                    player.replaceMediaItem(currentIndex, currentItem)
+                    player.seekTo(currentIndex, targetPos)
+                    player.prepare()
+                    if (wasPlaying) player.play()
+                }
+            },
+        )
+    }
+
+    val videoModeEnabledFlow: StateFlow<Boolean>
+        get() = videoModeController.isVideoModeEnabled
+
+    val videoModeStateFlow: StateFlow<re.muwmix.yuma.playback.video.VideoModeState>
+        get() = videoModeController.state
+
+    fun setVideoModeEnabled(enabled: Boolean) {
+        val meta = currentMediaMetadata.value
+        val songId = meta?.id ?: player.currentMediaItem?.mediaId
+        videoModeController.setVideoMode(
+            enabled = enabled,
+            sourceSongId = songId,
+            title = meta?.title.orEmpty(),
+            artists = meta?.artists?.map { it.name }.orEmpty(),
+            durationSec = meta?.duration?.takeIf { it > 0 },
+        )
+    }
+
     internal val configCollector by lazy {
         ServiceConfigCollector(
             context = this,
@@ -269,6 +309,7 @@ class MusicService : MediaLibraryService() {
             database = database,
             dataStore = dataStore,
             actualPlaybackSources = actualPlaybackSources,
+            videoModeStateFlow = videoModeStateFlow,
         )
     }
 
@@ -563,6 +604,16 @@ class MusicService : MediaLibraryService() {
         initializeMediaSessionAndConnectivity(::setMediaNotificationProvider)
 
         serviceLifecycle.onCreate()
+        scope.launch {
+            currentMediaMetadata.collect { meta ->
+                videoModeController.onTrackChanged(
+                    newSongId = meta?.id,
+                    title = meta?.title.orEmpty(),
+                    artists = meta?.artists?.map { it.name }.orEmpty(),
+                    durationSec = meta?.duration?.takeIf { it > 0 },
+                )
+            }
+        }
         audioPassCoordinator.observeAudioPassSettings()
         audioSignalPathTracker.observe(scope, dataStore, currentFormat, audioPass, audioOutputs, audioLabStore, isMixing)
     }
