@@ -36,7 +36,7 @@ import re.muwmix.yuma.R
 import re.muwmix.yuma.utils.rememberPreference
 import re.muwmix.yuma.playback.video.YouTubeVideoModeState
 import re.muwmix.yuma.constants.AutoPlayVideoModeKey
-import re.muwmix.yuma.LocalPlayerConnection
+import re.muwmix.yuma.ui.main.LocalPlayerConnection
 import re.muwmix.yuma.ui.component.YumaRollingText
 import re.muwmix.yuma.ui.haptics.rememberYumaHaptics
 import re.muwmix.yuma.ui.state.PlayerUiState
