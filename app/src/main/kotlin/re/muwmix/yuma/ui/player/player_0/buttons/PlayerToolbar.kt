@@ -132,7 +132,9 @@ fun PlayerToolbar(
                     }
                 }
             }
+        }
 
+        if (!state.isImmersiveEnabled) {
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
