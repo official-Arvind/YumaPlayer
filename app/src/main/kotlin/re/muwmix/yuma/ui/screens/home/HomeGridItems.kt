@@ -6,6 +6,8 @@
 
 package re.muwmix.yuma.ui.screens.home
 
+import androidx.compose.foundation.focusable
+
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
