@@ -22,7 +22,8 @@ object HomeLayoutConfig {
     fun artistSize(availableWidth: Dp): Dp =
         (cardWidth(availableWidth) * 0.90f).coerceIn(122.dp, 146.dp)
 
-    fun quickPicksHeroHeight(availableWidth: Dp): Dp = when {
+    fun quickPicksHeroHeight(availableWidth: Dp, isTv: Boolean = false): Dp = when {
+        isTv -> 220.dp
         availableWidth >= 840.dp -> 370.dp
         availableWidth >= 600.dp -> 345.dp
         else -> 310.dp

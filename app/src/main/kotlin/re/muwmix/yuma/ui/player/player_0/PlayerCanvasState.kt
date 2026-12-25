@@ -6,6 +6,8 @@
 
 package re.muwmix.yuma.ui.player.player_0
 
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable

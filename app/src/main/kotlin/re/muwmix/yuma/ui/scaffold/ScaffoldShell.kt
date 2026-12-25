@@ -98,6 +98,7 @@ import re.muwmix.yuma.ui.navigation.isArtworkDetailRoute
 import re.muwmix.yuma.ui.player.host.PlayerOverlayHost
 import re.muwmix.yuma.ui.system.SystemBarController
 import re.muwmix.yuma.ui.system.rememberBarScrollVisibility
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
 import re.muwmix.yuma.ui.theme.LocalScrollCurveSpec
 import re.muwmix.yuma.ui.theme.LocalScrollCurveViewport
 import re.muwmix.yuma.ui.theme.ScrollCurveSpec
@@ -235,11 +236,13 @@ fun ScaffoldShell(
         val (transitionBlur) = rememberPreference(TransitionBlurKey, true)
         val (swipeToSongEnabled) = rememberPreference(SwipeToSongKey, false)
         val (cropThumbnailToSquare) = rememberPreference(CropThumbnailToSquareKey, false)
-        val glassConfig = remember(disableBlur, appState.blurRadius, disableAnimations) {
+        val effectiveDisableBlur = disableBlur || appState.isTvDevice
+        val effectiveSwipeToSong = swipeToSongEnabled && !appState.isTvDevice
+        val glassConfig = remember(effectiveDisableBlur, appState.blurRadius, disableAnimations, appState.isTvDevice) {
             GlassConfig(
-                disableBlur = disableBlur,
+                disableBlur = effectiveDisableBlur,
                 blurStrengthPx = (appState.blurRadius / SettingsDimensions.BlurRadiusDefault) * 25f,
-                enableProgressiveBlur = !disableAnimations,
+                enableProgressiveBlur = !disableAnimations && !appState.isTvDevice,
             )
         }
 
@@ -255,7 +258,8 @@ fun ScaffoldShell(
             LocalAnimationLevel provides animationLevel,
             LocalSettingsLayout provides settingsLayout,
             LocalPureBlack provides pureBlack,
-            LocalSwipeToSong provides swipeToSongEnabled,
+            LocalIsTvDevice provides appState.isTvDevice,
+            LocalSwipeToSong provides effectiveSwipeToSong,
             LocalCropThumbnailToSquare provides cropThumbnailToSquare,
             LocalBlurDisabled provides (scaffoldGlassState.effectiveGlassState == null),
             LocalTransitionBlurEnabled provides (transitionBlur && !disableBlur && !disableAnimations),
@@ -333,6 +337,14 @@ fun ScaffoldShell(
 
                     ScaffoldNavigationRailChrome(
                         appState = appState,
+                        onSettingsClick = {
+                            if (appState.playerBottomSheetState.isExpanded) {
+                                appState.playerBottomSheetState.collapseSoft()
+                            }
+                            if (navController.currentDestination?.route != "settings") {
+                                navController.navigate("settings") { launchSingleTop = true }
+                            }
+                        },
                         glassState = scaffoldGlassState.effectiveGlassState,
                         disableAnimations = disableAnimations,
                         pureBlack = pureBlack,

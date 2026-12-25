@@ -7,7 +7,6 @@
 package re.muwmix.yuma.ui.screens.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -149,8 +148,7 @@ fun ForgottenFavoritesSection(
                 isSwipeable = false,
                 modifier =
                     Modifier
-                        .width(horizontalLazyGridItemWidth)
-                        .focusable(),
+                        .width(horizontalLazyGridItemWidth),
             )
         }
     }

@@ -14,7 +14,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -269,7 +268,6 @@ private fun SettingsBentoTile(
         modifier = modifier
             .fillMaxWidth()
             .scrollCurveItem()
-            .focusable()
             .containerTransformSource(
                 key = item.transformKey,
                 cornerRadius = SettingsDimensions.SegmentedCornerLarge,

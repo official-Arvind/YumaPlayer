@@ -6,6 +6,8 @@
 
 package re.muwmix.yuma.ui.screens.home
 
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
+
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -334,7 +336,7 @@ internal fun QuickPicksHeroContent(
                 }
             }
     ) {
-        val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth)
+        val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth, isTv = LocalIsTvDevice.current)
 
         HeroCarousel(
             displayItems = displayItems,

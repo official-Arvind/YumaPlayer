@@ -5,6 +5,8 @@
 
 package re.muwmix.yuma.ui.player.queue_0
 
+import re.muwmix.yuma.ui.theme.LocalIsTvDevice
+
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -345,39 +347,41 @@ fun QueueScreen(
                         }
                     },
                     dragHandle = {
-                        IconButton(
-                            onClick = {},
-                            modifier =
-                                Modifier
-                                    .draggableHandle(
-                                        onDragStarted = {
-                                            reorderHandleInUse = true
-                                            onReorderStateChange(true)
-                                            if (enableHapticFeedback) {
-                                                ViewCompat.performHapticFeedback(
-                                                    hapticView,
-                                                    HapticFeedbackConstantsCompat.GESTURE_START,
-                                                )
-                                            }
-                                        },
-                                        onDragStopped = {
-                                            reorderHandleInUse = false
-                                            onReorderStateChange(false)
-                                            if (enableHapticFeedback) {
-                                                ViewCompat.performHapticFeedback(
-                                                    hapticView,
-                                                    HapticFeedbackConstantsCompat.GESTURE_END,
-                                                )
-                                            }
-                                        },
-                                    )
-                                    .graphicsLayer { alpha = 0.99f }
-                                    .size(40.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.drag_handle),
-                                contentDescription = null,
-                            )
+                        if (!LocalIsTvDevice.current) {
+                            IconButton(
+                                onClick = {},
+                                modifier =
+                                    Modifier
+                                        .draggableHandle(
+                                            onDragStarted = {
+                                                reorderHandleInUse = true
+                                                onReorderStateChange(true)
+                                                if (enableHapticFeedback) {
+                                                    ViewCompat.performHapticFeedback(
+                                                        hapticView,
+                                                        HapticFeedbackConstantsCompat.GESTURE_START,
+                                                    )
+                                                }
+                                            },
+                                            onDragStopped = {
+                                                reorderHandleInUse = false
+                                                onReorderStateChange(false)
+                                                if (enableHapticFeedback) {
+                                                    ViewCompat.performHapticFeedback(
+                                                        hapticView,
+                                                        HapticFeedbackConstantsCompat.GESTURE_END,
+                                                    )
+                                                }
+                                            },
+                                        )
+                                        .graphicsLayer { alpha = 0.99f }
+                                        .size(40.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.drag_handle),
+                                    contentDescription = null,
+                                )
+                            }
                         }
                     },
                     modifier =

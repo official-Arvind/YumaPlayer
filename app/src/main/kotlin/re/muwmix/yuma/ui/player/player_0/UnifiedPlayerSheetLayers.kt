@@ -15,6 +15,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -111,6 +112,7 @@ internal fun UnifiedPlayerSheetLayers(
                         alpha = (1f - (fraction / 0.35f)).coerceIn(0f, 1f)
                     }
                     .padding(horizontal = miniHorizontalInset)
+                    .focusProperties { canFocus = expansionFractionProvider() < 0.5f }
             ) {
                 MiniPlayerContentInternal(
                     state = state,
