@@ -275,7 +275,7 @@ class MusicService : MediaLibraryService() {
                 }
             },
             connectivityManagerProvider = { connectivityManager },
-            isLowDataProvider = { applicationContext.isLowDataModeActive() },
+            isLowDataProvider = { connectivityManager.isActiveNetworkMetered && connectivityManager.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED },
             currentPositionMsProvider = {
                 runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
             },
