@@ -138,7 +138,7 @@ fun ShowMediaInfo(
 ) {
     if (videoId.isBlank()) return
     val dismissAction: () -> Unit = {
-        if (onDismiss != null) onDismiss() else bottomSheetPageState.dismiss()
+        if (onDismiss != null) onDismiss() else Unit
     }
     YumaPopupSheet(
         visible = true,
