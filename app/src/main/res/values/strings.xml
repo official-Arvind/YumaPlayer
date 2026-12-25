@@ -2640,4 +2640,7 @@
     <string name="monochrome_browser_title">Monochrome Session</string>
     <string name="monochrome_browser_hint">Play any track or wait a few seconds — session will be captured automatically.</string>
     <string name="monochrome_browser_use_current">Use current</string>
+    <string name="video_previous">Previous track</string>
+    <string name="video_pause">Pause video</string>
+    <string name="video_next">Next track</string>
 </resources>

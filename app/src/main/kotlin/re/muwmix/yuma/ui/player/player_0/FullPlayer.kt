@@ -132,6 +132,7 @@ fun FullPlayer(
                         slideOffset = slideOffset,
                         queueFractionProvider = queueFractionProvider,
                         lyricsFractionProvider = lyricsFractionProvider,
+                        playbackProgress = playbackProgress,
                         onAction = onAction,
                         likeBurst = likeBurst,
                     )

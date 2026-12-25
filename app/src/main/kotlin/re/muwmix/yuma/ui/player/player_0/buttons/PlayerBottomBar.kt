@@ -60,22 +60,6 @@ fun PlayerBottomBar(
     val lyricsColor = if (isLyricsActive) activeColor else inactiveButtonColor
     val queueColor = inactiveButtonColor
 
-    val (youtubeVideoEnabled) = rememberPreference(YouTubeVideoEnabledKey, defaultValue = true)
-    val (autoPlayVideoMode) = rememberPreference(
-        AutoPlayVideoModeKey,
-        defaultValue = true,
-    )
-    val isCanvasReady = LocalCanvasPlaybackController.current?.isVideoReady == true
-    val isTrackVideoEnabled = youtubeVideoEnabled &&
-    val snackbarHostState = LocalSnackbarHostState.current
-    val scope = rememberCoroutineScope()
-    val noVideoMessage = stringResource(R.string.video_mode_no_video)
-
-    val modeLabelRes = when {
-        isVideoModeActive -> R.string.video_mode
-        isCanvasReady -> R.string.player_mode_canvas
-        else -> R.string.player_mode_cover
-    }
 
     Row(
         modifier = modifier

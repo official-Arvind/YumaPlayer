@@ -11,3 +11,8 @@ enum class VideoQuality(val maxHeight: Int?) {
     Q_720P(720),
     Q_1080P(1080),
 }
+
+enum class VideoResizeMode {
+    FIT,
+    FILL,
+}
