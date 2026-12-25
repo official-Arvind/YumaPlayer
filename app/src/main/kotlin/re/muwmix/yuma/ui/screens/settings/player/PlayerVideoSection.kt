@@ -13,6 +13,8 @@ import androidx.compose.ui.res.stringResource
 import re.muwmix.yuma.R
 import re.muwmix.yuma.constants.VideoQuality
 import re.muwmix.yuma.constants.VideoResizeMode
+import re.muwmix.yuma.constants.VideoResizeModeKey
+import re.muwmix.yuma.utils.rememberEnumPreference
 import re.muwmix.yuma.ui.component.EnumListPreference
 import re.muwmix.yuma.ui.component.PreferenceGroup
 import re.muwmix.yuma.ui.component.SwitchPreference
@@ -54,11 +56,12 @@ internal fun PlayerVideoSection(
             )
         }
         item(visible = state.youtubeVideoEnabled) {
+            val (videoResizeMode, onVideoResizeModeChange) = rememberEnumPreference(VideoResizeModeKey, VideoResizeMode.FILL)
             EnumListPreference(
                 title = { Text(stringResource(R.string.video_resize_mode)) },
                 icon = { Icon(painterResource(R.drawable.ic_fullscreen), null) },
-                selectedValue = state.videoResizeMode,
-                onValueSelected = actions.onVideoResizeModeChange,
+                selectedValue = videoResizeMode,
+                onValueSelected = onVideoResizeModeChange,
                 valueText = { mode ->
                     when (mode) {
                         VideoResizeMode.FIT -> stringResource(R.string.video_resize_fit)
